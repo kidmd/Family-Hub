@@ -1,0 +1,886 @@
+import React, { useEffect, useState } from 'react';
+import { DISNEY_QUOTES } from '../data/disneyQuotes';
+import { formatEventTitle, shouldHideEventLocation, sortEventsDadCallFirst } from '../utils/eventDisplay';
+import {
+  BulletinNote,
+  CalendarEvent,
+  Countdown,
+  CustomList,
+  DisneyTrip,
+  FamilyMember,
+  MealPlanEntry,
+  OnThisDayPayload,
+  PhotoStatus,
+  SportsTeamStatus,
+  TodayPuzzlesPayload,
+  TodoItem,
+  WeatherData,
+} from '../types';
+
+interface Props {
+  mode: 'photos' | 'newspaper' | 'sleep';
+  hubName: string;
+  photos: PhotoStatus | null;
+  onThisDay: OnThisDayPayload | null;
+  intervalSeconds: number;
+  weather: WeatherData | null;
+  todayEvents: CalendarEvent[];
+  nextEvent: CalendarEvent | null;
+  tonightMeal: MealPlanEntry | null;
+  todos: TodoItem[];
+  members?: FamilyMember[];
+  lists: CustomList[];
+  bulletin: BulletinNote[];
+  countdowns: Countdown[];
+  activeTrip: DisneyTrip | null;
+  sports?: SportsTeamStatus[];
+  puzzles?: TodayPuzzlesPayload | null;
+  activeTimerLabel?: string | null;
+  onWake: () => void;
+}
+
+const PERSON_PHRASES = [
+  (name: string, task: string) => (
+    <>
+      <strong>{name}</strong> plans to {task}
+    </>
+  ),
+  (name: string, task: string) => (
+    <>
+      <strong>{name}</strong> will tackle: {task}
+    </>
+  ),
+  (name: string, task: string) => (
+    <>
+      <strong>{name}</strong> is set to {task}
+    </>
+  ),
+  (name: string, task: string) => (
+    <>
+      <strong>{name}</strong> is on the docket to {task}
+    </>
+  ),
+  (name: string, task: string) => (
+    <>
+      <strong>{name}</strong> has volunteered to {task}
+    </>
+  ),
+  (name: string, task: string) => (
+    <>
+      <strong>{name}</strong> will be taking care of: {task}
+    </>
+  ),
+];
+
+const HOUSEHOLD_PHRASES = [
+  (task: string) => (
+    <>
+      <strong>Everybody in the household</strong> will pitch in to {task}
+    </>
+  ),
+  (task: string) => (
+    <>
+      <strong>The whole household</strong> plans to tackle: {task}
+    </>
+  ),
+  (task: string) => (
+    <>
+      <strong>Everyone at home</strong> is teaming up to {task}
+    </>
+  ),
+  (task: string) => (
+    <>
+      <strong>All hands on deck</strong> to {task}
+    </>
+  ),
+];
+
+function dayOfYear(d: Date): number {
+  const start = new Date(d.getFullYear(), 0, 0);
+  return Math.floor((d.getTime() - start.getTime()) / 86400000);
+}
+
+function daysUntil(isoDate: string): number {
+  const today = new Date();
+  const base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const target = new Date(`${isoDate}T00:00:00`);
+  return Math.max(0, Math.ceil((target.getTime() - base.getTime()) / 86400000));
+}
+
+export const ScreensaverOverlay: React.FC<Props> = ({
+  mode,
+  hubName,
+  photos,
+  onThisDay,
+  intervalSeconds,
+  weather,
+  todayEvents,
+  nextEvent,
+  tonightMeal,
+  todos,
+  members = [],
+  lists,
+  bulletin,
+  countdowns,
+  activeTrip,
+  sports = [],
+  puzzles = null,
+  activeTimerLabel,
+  onWake,
+}) => {
+  const [now, setNow] = useState(() => new Date());
+  const [photoIdx, setPhotoIdx] = useState(0);
+  const [gazettePage, setGazettePage] = useState(0);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const activePhotoPool =
+    (mode === 'newspaper' || mode === 'photos') && onThisDay?.photos?.length
+      ? onThisDay.photos
+      : (photos?.photos || []).map((p) => ({ id: p.id, name: p.name, year: null, label: '' }));
+
+  useEffect(() => {
+    if (mode !== 'photos' && mode !== 'newspaper') return;
+    const ms = Math.max(5, intervalSeconds || 15) * 1000;
+    const t = setInterval(() => {
+      if (activePhotoPool.length > 0) {
+        setPhotoIdx((prev) => (prev + 1) % activePhotoPool.length);
+      }
+      if (mode === 'newspaper') {
+        setGazettePage((prev) => prev + 1);
+      }
+    }, ms);
+    return () => clearInterval(t);
+  }, [mode, activePhotoPool.length, intervalSeconds]);
+
+  const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const dateStr = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  const currentPhoto = activePhotoPool.length > 0 ? activePhotoPool[photoIdx % activePhotoPool.length] : undefined;
+
+  // --- NIGHT SLEEP MODE ---
+  if (mode === 'sleep') {
+    return (
+      <div className="fullscreen-overlay" onClick={onWake}>
+        <div className="sleep-clock">
+          <div className="sleep-time">{timeStr}</div>
+          <div style={{ fontSize: 18, color: '#8f9ab8', marginTop: 8 }}>{dateStr}</div>
+          <div style={{ fontSize: 12, color: '#535e7a', marginTop: 28 }}>Tap anywhere to wake</div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- NEWSPAPER FRONT PAGE SCREENSAVER ---
+  if (mode === 'newspaper') {
+    const quote = DISNEY_QUOTES[dayOfYear(now) % DISNEY_QUOTES.length];
+    const allOpenTodos = todos.filter((t) => !t.completed);
+    const extraEventsCount = Math.max(0, todayEvents.length - 6);
+    const shoppingSummary = lists
+      .map((l) => ({ name: l.name, icon: l.icon, count: l.items.filter((i) => !i.checked).length }))
+      .filter((l) => l.count > 0);
+    const mastheadTitle = hubName.toLowerCase().includes('gazette') || hubName.toLowerCase().includes('times')
+      ? hubName
+      : `The ${hubName} Gazette`;
+
+    return (
+      <div className="newspaper-overlay" onClick={onWake}>
+        <div className="newspaper-sheet">
+          {/* Masthead */}
+          <header className="newspaper-masthead">
+            <div className="newspaper-meta-bar">
+              <span>VOL. {now.getFullYear()} · DAILY EDITION</span>
+              <span>{dateStr.toUpperCase()}</span>
+              <span>
+                {weather
+                  ? `${weather.city.toUpperCase()} · ${weather.temperature}°${weather.units === 'celsius' ? 'C' : 'F'} ${weather.description.toUpperCase()}`
+                  : timeStr}
+              </span>
+            </div>
+            <h1 className="newspaper-title">{mastheadTitle}</h1>
+            <div className="newspaper-subbar">
+              <span>✦ All the Family News Fit to Print ✦</span>
+              <span style={{ fontWeight: 700 }}>{activeTimerLabel ? `${activeTimerLabel} · ${timeStr}` : timeStr}</span>
+              <span>Tap Anywhere to Return</span>
+            </div>
+          </header>
+
+          {/* 3-Column Broadsheet Body */}
+          <div className="newspaper-columns">
+            {/* LEFT COLUMN: Today's Schedule & Tonight's Dinner */}
+            <section className="newspaper-col">
+              <h2 className="newspaper-section-head">Today’s Schedule</h2>
+              {todayEvents.length === 0 ? (
+                <p className="newspaper-body">
+                  A wonderfully clear calendar today — no scheduled appointments on the books. Enjoy the extra time together!
+                </p>
+              ) : (
+                <div className="newspaper-list">
+                  {sortEventsDadCallFirst(todayEvents).slice(0, 6).map((ev) => (
+                    <div key={ev.id} className="newspaper-event">
+                      {!ev.all_day && (
+                        <span className="newspaper-time">
+                          {new Date(ev.start_time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                        </span>
+                      )}
+                      <strong>
+                        {ev.is_rundisney ? '🏃 ' : ''}
+                        {formatEventTitle(ev)}
+                      </strong>
+                      {ev.location && !shouldHideEventLocation(ev) && <div className="newspaper-muted">📍 {ev.location}</div>}
+                    </div>
+                  ))}
+                  {extraEventsCount > 0 && (
+                    <div className="newspaper-muted" style={{ fontStyle: 'italic', fontWeight: 700 }}>
+                      +{extraEventsCount} more event{extraEventsCount === 1 ? '' : 's'} today
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="newspaper-divider" />
+
+              <h2 className="newspaper-section-head">Tonight in the Kitchen</h2>
+              <div className="newspaper-box">
+                <div style={{ fontSize: 19, fontWeight: 700, fontFamily: "'Playfair Display', Georgia, serif" }}>
+                  {tonightMeal ? tonightMeal.meal_name : 'Chef’s Choice Night'}
+                </div>
+                <p className="newspaper-body" style={{ margin: '6px 0 0' }}>
+                  {tonightMeal?.notes || 'No dinner set yet — open Meals to pick a favorite from the Recipe Box.'}
+                </p>
+              </div>
+
+              {weather && (
+                <>
+                  <div className="newspaper-divider" />
+                  <h2 className="newspaper-section-head">5-Day Forecast</h2>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 6, textAlign: 'center' }}>
+                    {weather.daily.map((d) => (
+                      <div key={d.date} style={{ padding: '6px 2px', border: '1px solid #c9bfa9' }}>
+                        <div style={{ fontSize: 10, fontWeight: 700 }}>
+                          {new Date(`${d.date}T12:00:00`).toLocaleDateString([], { weekday: 'short' }).toUpperCase()}
+                        </div>
+                        <div style={{ fontSize: 18, margin: '2px 0' }}>{d.icon}</div>
+                        <div style={{ fontSize: 11, fontWeight: 700 }}>
+                          {d.high}°/{d.low}°
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </section>
+
+            {/* CENTER COLUMN: Front Page Rotating Countdown Headline & Featured Photo */}
+            <section className="newspaper-col newspaper-col-center">
+              {(() => {
+                const headlines: { kicker: string; title: string; byline: string }[] = [];
+                if (activeTrip && daysUntil(activeTrip.start_date) >= 0) {
+                  const d = daysUntil(activeTrip.start_date);
+                  headlines.push({
+                    kicker: 'SPECIAL DISNEY DISPATCH',
+                    title: d === 0 ? `${activeTrip.name} Begins Today!` : `${d} Day${d === 1 ? '' : 's'} Until ${activeTrip.name}!`,
+                    byline: `${activeTrip.resort || 'Walt Disney World'} · ${activeTrip.start_date} through ${activeTrip.end_date}`,
+                  });
+                }
+                for (const c of countdowns) {
+                  const rawDiff = Math.ceil(
+                    (new Date(`${c.target_date}T00:00:00`).getTime() -
+                      new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) /
+                      86400000
+                  );
+                  if (rawDiff < 0) continue;
+                  headlines.push({
+                    kicker: c.is_rundisney ? 'RUNDISNEY DISPATCH' : c.is_disney ? 'DISNEY COUNTDOWN' : 'FAMILY COUNTDOWN',
+                    title:
+                      rawDiff === 0
+                        ? `${c.icon} ${c.title} Is Today!`
+                        : `${c.icon} ${rawDiff} Day${rawDiff === 1 ? '' : 's'} Until ${c.title}!`,
+                    byline: c.notes || `Mark your calendars for ${c.target_date}`,
+                  });
+                }
+
+                const activeHeadline =
+                  headlines.length > 0
+                    ? headlines[gazettePage % headlines.length]
+                    : {
+                        kicker: 'MORNING EDITION',
+                        title: 'Make Today Magical',
+                        byline: `Live from ${weather?.city || 'Home Sweet Home'}`,
+                      };
+
+                return (
+                  <div style={{ textAlign: 'center', marginBottom: 12 }}>
+                    <div className="newspaper-kicker">
+                      {activeHeadline.kicker}
+                      {headlines.length > 1 ? ` · ${(gazettePage % headlines.length) + 1}/${headlines.length}` : ''}
+                    </div>
+                    <h2 className="newspaper-lead-headline">{activeHeadline.title}</h2>
+                    <div className="newspaper-byline">{activeHeadline.byline}</div>
+                  </div>
+                );
+              })()}
+
+              <figure className="newspaper-photo-frame">
+                {currentPhoto ? (
+                  <>
+                    <div
+                      style={{
+                        background: '#2b2620',
+                        color: '#f8f3e6',
+                        fontFamily: "'Playfair Display', Georgia, serif",
+                        fontSize: 16,
+                        fontWeight: 700,
+                        letterSpacing: '0.06em',
+                        textTransform: 'uppercase',
+                        textAlign: 'center',
+                        padding: '6px 10px',
+                        marginBottom: 6,
+                      }}
+                    >
+                      ✦ {currentPhoto.label || `On This Day in ${hubName} History`} ✦
+                    </div>
+                    <img
+                      key={currentPhoto.id}
+                      src={`/api/photos/image/${currentPhoto.id}`}
+                      alt={currentPhoto.name}
+                      className="newspaper-photo"
+                    />
+                    <figcaption className="newspaper-caption">
+                      From the {hubName} Archives · {currentPhoto.name.replace(/\.[^.]+$/, '')}
+                    </figcaption>
+                  </>
+                ) : (
+                  <div className="newspaper-photo-placeholder">
+                    <div style={{ fontSize: 44 }}>🏰 ✨ 📰</div>
+                    <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: 22, fontWeight: 700 }}>
+                      On This Day in {hubName} History
+                    </div>
+                    <div style={{ fontSize: 13, opacity: 0.78, maxWidth: 380 }}>
+                      Point Settings → NAS Photo Folder to your <code>/nas/photography</code> share to rotate random
+                      memories taken on this date across the years!
+                    </div>
+                  </div>
+                )}
+              </figure>
+
+              <blockquote className="newspaper-quote">
+                “{quote.text}” <span>— {quote.author}</span>
+              </blockquote>
+            </section>
+
+            {/* RIGHT COLUMN: Auto-Flipping Gazette Pages (Never Cut Off!) */}
+            {(() => {
+              const formatSolveTime = (sec: number | null) => {
+                if (!sec) return '';
+                const m = Math.floor(sec / 60);
+                const s = sec % 60;
+                return ` in ${m}:${String(s).padStart(2, '0')}`;
+              };
+
+              const puzzleDeskNode = puzzles ? (
+                <>
+                  <h2 className="newspaper-section-head">Daily Puzzle Desk</h2>
+                  <div className="newspaper-list" style={{ gap: 6 }}>
+                    <div
+                      style={{
+                        padding: '6px 9px',
+                        background: '#efe8d8',
+                        border: '1px solid #c9bfa9',
+                        fontSize: 12.5,
+                        lineHeight: 1.3,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
+                        <strong>🟦 Connections</strong>
+                        <span style={{ fontSize: 11, fontStyle: 'italic', color: '#544c40' }}>
+                          {puzzles.connections.puzzle.title}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12, marginTop: 2 }}>
+                        {puzzles.connections.solves && puzzles.connections.solves.length > 0 ? (
+                          <span style={{ fontWeight: 700, color: '#2f6a28' }}>
+                            🏆{' '}
+                            {puzzles.connections.solves
+                              .map((s) => {
+                                const parts: string[] = [];
+                                if (s.solve_seconds !== null && s.solve_seconds !== undefined) {
+                                  const m = Math.floor(s.solve_seconds / 60);
+                                  const sec = s.solve_seconds % 60;
+                                  parts.push(`${m}:${String(sec).padStart(2, '0')}`);
+                                }
+                                parts.push(
+                                  s.mistakes === 0 ? '0 mistakes' : `${s.mistakes} mistake${s.mistakes === 1 ? '' : 's'}`
+                                );
+                                return `${s.solver_name} (${parts.join(', ')})`;
+                              })
+                              .join(' · ')}
+                          </span>
+                        ) : puzzles.connections.solvedBy ? (
+                          <span style={{ fontWeight: 700, color: '#2f6a28' }}>
+                            🏆 Solved by {puzzles.connections.solvedBy}!
+                          </span>
+                        ) : (
+                          <span className="newspaper-muted">Unsolved — tap Puzzles to play!</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        padding: '6px 9px',
+                        background: '#efe8d8',
+                        border: '1px solid #c9bfa9',
+                        fontSize: 12.5,
+                        lineHeight: 1.3,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
+                        <strong>✏️ 5×5 Mini Crossword</strong>
+                        <span style={{ fontSize: 11, fontStyle: 'italic', color: '#544c40' }}>
+                          {puzzles.crossword.puzzle.title}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12, marginTop: 2 }}>
+                        {puzzles.crossword.solves && puzzles.crossword.solves.length > 0 ? (
+                          <span style={{ fontWeight: 700, color: '#2f6a28' }}>
+                            🏆{' '}
+                            {puzzles.crossword.solves
+                              .map((s) => {
+                                const parts: string[] = [];
+                                if (s.solve_seconds !== null && s.solve_seconds !== undefined) {
+                                  const m = Math.floor(s.solve_seconds / 60);
+                                  const sec = s.solve_seconds % 60;
+                                  parts.push(`${m}:${String(sec).padStart(2, '0')}`);
+                                }
+                                parts.push(
+                                  s.hints_used === 0 ? 'no hints' : `${s.hints_used} hint${s.hints_used === 1 ? '' : 's'}`
+                                );
+                                return `${s.solver_name} (${parts.join(', ')})`;
+                              })
+                              .join(' · ')}
+                          </span>
+                        ) : puzzles.crossword.solvedBy ? (
+                          <span style={{ fontWeight: 700, color: '#2f6a28' }}>
+                            🏆 Solved by {puzzles.crossword.solvedBy}
+                            {formatSolveTime(puzzles.crossword.solveSeconds)}
+                            {(() => {
+                              const h = puzzles.crossword.hintsUsed ?? 0;
+                              return h === 0 ? ' (no hints)!' : ` (${h} hint${h === 1 ? '' : 's'})!`;
+                            })()}
+                          </span>
+                        ) : (
+                          <span className="newspaper-muted">Unsolved — who will finish first?</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : null;
+
+              // Build clean right-column pages dynamically (supports as many pages as needed, never cut off!)
+              const pages: { title: string; content: React.ReactNode }[] = [];
+
+              // 1. Sports & Puzzles Pages (up to 5 sports teams per page, with Daily Puzzle Desk right below on EVERY sports page)
+              if (sports.length > 0) {
+                const SPORTS_PER_PAGE = 5;
+                const totalSportsPages = Math.ceil(sports.length / SPORTS_PER_PAGE);
+                for (let i = 0; i < sports.length; i += SPORTS_PER_PAGE) {
+                  const chunk = sports.slice(i, i + SPORTS_PER_PAGE);
+                  const pageNum = Math.floor(i / SPORTS_PER_PAGE) + 1;
+
+                  pages.push({
+                    title:
+                      totalSportsPages > 1
+                        ? `Sports (${pageNum}/${totalSportsPages}) & Puzzles`
+                        : 'Sports & Puzzles',
+                    content: (
+                      <>
+                        <h2 className="newspaper-section-head">
+                          Sports Page {totalSportsPages > 1 ? `(${pageNum}/${totalSportsPages})` : ''}
+                        </h2>
+                        <div className="newspaper-list" style={{ gap: 5 }}>
+                          {chunk.map((team) => (
+                            <div
+                              key={team.id}
+                              style={{
+                                padding: '5px 8px',
+                                background: '#efe8d8',
+                                border: '1px solid #c9bfa9',
+                                fontSize: 12.5,
+                                lineHeight: 1.25,
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
+                                <strong>
+                                  {team.icon} {team.shortName}
+                                </strong>
+                                <span
+                                  style={{
+                                    fontSize: 10.5,
+                                    fontWeight: 700,
+                                    color: team.statusType === 'live' ? '#c53030' : '#544c40',
+                                  }}
+                                >
+                                  {team.statusType === 'live' ? '● LIVE' : team.record || team.sport}
+                                </span>
+                              </div>
+                              {team.liveLine ? (
+                                <div style={{ fontSize: 11.5, fontWeight: 700, color: '#c53030' }}>● {team.liveLine}</div>
+                              ) : (
+                                <div className="newspaper-muted" style={{ fontSize: 11.5 }}>
+                                  {team.lastScore && (
+                                    <span>
+                                      Last: <strong>{team.lastScore}</strong>
+                                    </span>
+                                  )}
+                                  {team.lastScore && team.nextGame && <span> · </span>}
+                                  {team.nextGame && (
+                                    <span>
+                                      Next: <strong>{team.nextGame}</strong>
+                                      {team.nextDetail ? ` (${team.nextDetail})` : ''}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+
+                        {puzzleDeskNode && (
+                          <>
+                            <div className="newspaper-divider" />
+                            {puzzleDeskNode}
+                          </>
+                        )}
+                      </>
+                    ),
+                  });
+                }
+              } else if (puzzleDeskNode) {
+                pages.push({
+                  title: 'Daily Puzzle Desk',
+                  content: puzzleDeskNode,
+                });
+              }
+
+              // 2. Family Bulletin, Shopping & To-Do List Pages (auto-paginated so every note & to-do is shown!)
+              const canCombineHousehold =
+                bulletin.length <= 2 && allOpenTodos.length <= 5 && shoppingSummary.length <= 3;
+
+              if (canCombineHousehold) {
+                pages.push({
+                  title: 'Bulletin & To-Dos',
+                  content: (
+                    <>
+                      <h2 className="newspaper-section-head">Family Bulletin</h2>
+                      {bulletin.length === 0 ? (
+                        <p className="newspaper-body">No pinned announcements today.</p>
+                      ) : (
+                        bulletin.map((n) => (
+                          <div key={n.id} className="newspaper-box" style={{ marginBottom: 6 }}>
+                            {n.title && <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2 }}>{n.title}</div>}
+                            <div className="newspaper-body">{n.body}</div>
+                          </div>
+                        ))
+                      )}
+
+                      <div className="newspaper-divider" />
+
+                      <h2 className="newspaper-section-head">Around the House</h2>
+                      {allOpenTodos.length === 0 ? (
+                        <p className="newspaper-body">All family to-dos are complete. Well done!</p>
+                      ) : (
+                        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, lineHeight: 1.55 }}>
+                          {allOpenTodos.map((t, idx) => {
+                            const assignee = t.member_id ? members.find((m) => m.id === t.member_id) : null;
+                            const taskText = t.title.trim();
+                            return (
+                              <li key={t.id} style={{ marginBottom: 4 }}>
+                                {assignee
+                                  ? PERSON_PHRASES[(t.id + idx) % PERSON_PHRASES.length](assignee.name, taskText)
+                                  : HOUSEHOLD_PHRASES[(t.id + idx) % HOUSEHOLD_PHRASES.length](taskText)}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+
+                      <div className="newspaper-divider" />
+
+                      <h2 className="newspaper-section-head">Shopping Dispatch</h2>
+                      {shoppingSummary.length === 0 ? (
+                        <p className="newspaper-body">Pantries are stocked — all shopping lists are clear!</p>
+                      ) : (
+                        <div className="newspaper-list" style={{ gap: 5 }}>
+                          {shoppingSummary.map((s) => (
+                            <div key={s.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}>
+                              <span>
+                                {s.icon} <strong>{s.name}</strong>
+                              </span>
+                              <span>
+                                {s.count} item{s.count === 1 ? '' : 's'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ),
+                });
+              } else {
+                // Separate auto-paginated Family Bulletin pages (up to 3 notes per page)
+                if (bulletin.length > 0) {
+                  const BULLETIN_PER_PAGE = 3;
+                  const totalBulletinPages = Math.ceil(bulletin.length / BULLETIN_PER_PAGE);
+                  for (let i = 0; i < bulletin.length; i += BULLETIN_PER_PAGE) {
+                    const bChunk = bulletin.slice(i, i + BULLETIN_PER_PAGE);
+                    const bPageNum = Math.floor(i / BULLETIN_PER_PAGE) + 1;
+                    pages.push({
+                      title:
+                        totalBulletinPages > 1
+                          ? `Family Bulletin (${bPageNum}/${totalBulletinPages})`
+                          : 'Family Bulletin',
+                      content: (
+                        <>
+                          <h2 className="newspaper-section-head">
+                            Family Bulletin {totalBulletinPages > 1 ? `(${bPageNum}/${totalBulletinPages})` : ''}
+                          </h2>
+                          <div className="newspaper-list" style={{ gap: 8 }}>
+                            {bChunk.map((n) => (
+                              <div key={n.id} className="newspaper-box">
+                                {n.title && (
+                                  <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 3 }}>{n.title}</div>
+                                )}
+                                <div className="newspaper-body">{n.body}</div>
+                                {n.author && (
+                                  <div className="newspaper-muted" style={{ fontSize: 11, marginTop: 4, fontStyle: 'italic' }}>
+                                    — {n.author}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      ),
+                    });
+                  }
+                }
+
+                // Separate auto-paginated Around the House (To-Dos) & Shopping Dispatch pages (up to 7 to-dos per page)
+                const TODOS_PER_PAGE = 7;
+                const totalTodoPages = Math.max(1, Math.ceil(allOpenTodos.length / TODOS_PER_PAGE));
+                for (let p = 0; p < totalTodoPages; p++) {
+                  const tChunk = allOpenTodos.slice(p * TODOS_PER_PAGE, (p + 1) * TODOS_PER_PAGE);
+                  const isFirstTodoPage = p === 0;
+                  pages.push({
+                    title:
+                      totalTodoPages > 1
+                        ? `To-Dos (${p + 1}/${totalTodoPages})`
+                        : 'To-Dos & Shopping',
+                    content: (
+                      <>
+                        <h2 className="newspaper-section-head">
+                          Around the House {totalTodoPages > 1 ? `(${p + 1}/${totalTodoPages})` : ''}
+                        </h2>
+                        {tChunk.length === 0 ? (
+                          <p className="newspaper-body">All family to-dos are complete. Well done!</p>
+                        ) : (
+                          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, lineHeight: 1.55 }}>
+                            {tChunk.map((t, idx) => {
+                              const assignee = t.member_id ? members.find((m) => m.id === t.member_id) : null;
+                              const taskText = t.title.trim();
+                              return (
+                                <li key={t.id} style={{ marginBottom: 4 }}>
+                                  {assignee
+                                    ? PERSON_PHRASES[(t.id + idx) % PERSON_PHRASES.length](assignee.name, taskText)
+                                    : HOUSEHOLD_PHRASES[(t.id + idx) % HOUSEHOLD_PHRASES.length](taskText)}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+
+                        {isFirstTodoPage && (
+                          <>
+                            <div className="newspaper-divider" />
+                            <h2 className="newspaper-section-head">Shopping Dispatch</h2>
+                            {shoppingSummary.length === 0 ? (
+                              <p className="newspaper-body">Pantries are stocked — all shopping lists are clear!</p>
+                            ) : (
+                              <div className="newspaper-list" style={{ gap: 5 }}>
+                                {shoppingSummary.map((s) => (
+                                  <div
+                                    key={s.name}
+                                    style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}
+                                  >
+                                    <span>
+                                      {s.icon} <strong>{s.name}</strong>
+                                    </span>
+                                    <span>
+                                      {s.count} item{s.count === 1 ? '' : 's'}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </>
+                    ),
+                  });
+                }
+              }
+
+              const activePageIdx = gazettePage % pages.length;
+              const activePage = pages[activePageIdx];
+
+              return (
+                <section className="newspaper-col" style={{ justifyContent: 'space-between' }}>
+                  <div className="stack" style={{ gap: 8, overflow: 'hidden', flex: 1 }}>
+                    {activePage.content}
+                  </div>
+                  {pages.length > 1 && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        borderTop: '1px solid #b8ae99',
+                        paddingTop: 6,
+                        fontFamily: 'var(--font-sans)',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: '#544c40',
+                      }}
+                    >
+                      <span>
+                        PAGE {activePageIdx + 1} OF {pages.length} · {activePage.title.toUpperCase()}
+                      </span>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          onClick={() => setGazettePage((p) => (p - 1 + pages.length) % pages.length)}
+                          style={{
+                            border: '1px solid #b8ae99',
+                            background: '#efe8d8',
+                            color: '#2b2620',
+                            borderRadius: 6,
+                            padding: '2px 8px',
+                            cursor: 'pointer',
+                            fontWeight: 700,
+                          }}
+                        >
+                          ‹
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setGazettePage((p) => (p + 1) % pages.length)}
+                          style={{
+                            border: '1px solid #b8ae99',
+                            background: '#efe8d8',
+                            color: '#2b2620',
+                            borderRadius: 6,
+                            padding: '2px 8px',
+                            cursor: 'pointer',
+                            fontWeight: 700,
+                          }}
+                        >
+                          ›
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              );
+            })()}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- CLASSIC PHOTO FRAME SCREENSAVER ---
+  return (
+    <div className="fullscreen-overlay" onClick={onWake}>
+      {currentPhoto ? (
+        <img
+          key={currentPhoto.id}
+          src={`/api/photos/image/${currentPhoto.id}`}
+          alt={currentPhoto.name}
+          className="screensaver-img"
+        />
+      ) : (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'radial-gradient(circle at 30% 20%, #243463 0%, #0d1326 75%)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 32,
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ fontSize: 48, marginBottom: 12 }}>✨🏰✨</div>
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: 32, color: '#f4d57b' }}>
+            Family Photo Frame
+          </div>
+          <p style={{ maxWidth: 480, opacity: 0.8, lineHeight: 1.5 }}>
+            Point to your NAS photo folder (e.g. <code>\\NAS\Photos\FamilyFrame</code>) in Settings to display your
+            family photos here automatically. Tap anywhere to return.
+          </p>
+        </div>
+      )}
+
+      <div className="screensaver-hud">
+        <div>
+          {currentPhoto?.label && (
+            <div
+              style={{
+                display: 'inline-block',
+                marginBottom: 10,
+                padding: '6px 14px',
+                borderRadius: 999,
+                background: 'rgba(20, 29, 56, 0.78)',
+                border: '1.5px solid rgba(246, 201, 103, 0.75)',
+                color: '#ffe8a3',
+                fontFamily: 'var(--font-display)',
+                fontSize: 15,
+                fontWeight: 600,
+              }}
+            >
+              ✦ {currentPhoto.label} ✦
+            </div>
+          )}
+          <div style={{ fontSize: 58, fontWeight: 700, lineHeight: 1 }}>{timeStr}</div>
+          <div style={{ fontSize: 18, opacity: 0.9, marginTop: 6 }}>{dateStr}</div>
+          {nextEvent && (
+            <div style={{ fontSize: 14, color: '#f4d57b', marginTop: 8, fontWeight: 600 }}>
+              Next: {nextEvent.title}
+            </div>
+          )}
+        </div>
+
+        <div style={{ textAlign: 'right' }}>
+          {weather && (
+            <div style={{ fontSize: 28, fontWeight: 700 }}>
+              {weather.icon} {weather.temperature}°{weather.units === 'celsius' ? 'C' : 'F'}
+            </div>
+          )}
+          {activeTrip && (
+            <div style={{ fontSize: 15, color: '#f4d57b', fontWeight: 700, marginTop: 6 }}>
+              🏰 {daysUntil(activeTrip.start_date)} days until {activeTrip.name}
+            </div>
+          )}
+          <div style={{ fontSize: 11, opacity: 0.65, marginTop: 8 }}>Tap anywhere to wake</div>
+        </div>
+      </div>
+    </div>
+  );
+};

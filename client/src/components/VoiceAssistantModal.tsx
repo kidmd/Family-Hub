@@ -1,0 +1,463 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Mic, MicOff, Send, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { api } from '../api';
+
+interface ActionItem {
+  type: string;
+  summary: string;
+}
+
+interface ChatEntry {
+  id: number;
+  role: 'user' | 'assistant';
+  text: string;
+  actions?: ActionItem[];
+  usedGemini?: boolean;
+}
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  onActionCompleted: () => void;
+  geminiConfigured: boolean;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  [index: number]: { transcript: string };
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start: () => void;
+  stop: () => void;
+  onresult: ((e: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+}
+
+const EXAMPLE_PROMPTS = [
+  'Add milk and strawberries to Hy-Vee',
+  'Add paper towels to Target',
+  'What is for dinner tonight?',
+  'Remind me to pack running shoes',
+];
+
+export const VoiceAssistantModal: React.FC<Props> = ({
+  open,
+  onClose,
+  onActionCompleted,
+  geminiConfigured,
+}) => {
+  const [input, setInput] = useState('');
+  const [listening, setListening] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [speakAloud, setSpeakAloud] = useState(() => localStorage.getItem('hub_speak_aloud') !== 'false');
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [speechSupported, setSpeechSupported] = useState(false);
+  const [messages, setMessages] = useState<ChatEntry[]>([
+    {
+      id: 1,
+      role: 'assistant',
+      text: 'Hi! Tap the mic or type in plain English — I can add items to Hy-Vee, Target, Menards, or Amazon, schedule calendar events, add to-dos, or answer questions!',
+    },
+  ]);
+
+  const [liveTranscript, setLiveTranscript] = useState('');
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const transcriptRef = useRef('');
+  const listeningRef = useRef(false);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    setSpeechSupported(Boolean(w.SpeechRecognition || w.webkitSpeechRecognition));
+    if ('speechSynthesis' in window) {
+      const loadVoices = () => setVoices(window.speechSynthesis.getVoices());
+      loadVoices();
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages, loading]);
+
+  if (!open) return null;
+
+  const pickNaturalVoice = (): SpeechSynthesisVoice | null => {
+    const list = voices.length > 0 ? voices : window.speechSynthesis.getVoices();
+    const english = list.filter((v) => v.lang.toLowerCase().startsWith('en'));
+    const preferredPatterns = [
+      /aria.*natural|jenny.*natural|emma.*natural|ava.*natural/i,
+      /natural/i,
+      /neural/i,
+      /google us english/i,
+      /google.*english/i,
+      /samantha|karen|moira/i,
+    ];
+    for (const pat of preferredPatterns) {
+      const found = english.find((v) => pat.test(v.name));
+      if (found) return found;
+    }
+    return english[0] || list[0] || null;
+  };
+
+  const speakText = (text: string) => {
+    if (!speakAloud || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      const best = pickNaturalVoice();
+      if (best) utter.voice = best;
+      utter.rate = 1.0;
+      utter.pitch = 1.02;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore speech synthesis errors
+    }
+  };
+
+  const sendMessage = async (textToSend: string) => {
+    const clean = textToSend.trim();
+    if (!clean || loading) return;
+
+    setMessages((prev) => [...prev, { id: Date.now(), role: 'user', text: clean }]);
+    setInput('');
+    setLoading(true);
+
+    try {
+      const res = await api.post<{ reply: string; actions: ActionItem[]; usedGemini: boolean }>(
+        '/api/assistant/ask',
+        { message: clean }
+      );
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + 1,
+          role: 'assistant',
+          text: res.reply,
+          actions: res.actions,
+          usedGemini: res.usedGemini,
+        },
+      ]);
+      speakText(res.reply);
+      if (res.actions && res.actions.length > 0) {
+        onActionCompleted();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Something went wrong';
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now() + 1, role: 'assistant', text: `Oops! ${msg}` },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const stopAndSubmitVoice = () => {
+    listeningRef.current = false;
+    setListening(false);
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    const finalText = transcriptRef.current.trim();
+    transcriptRef.current = '';
+    setLiveTranscript('');
+    if (finalText) {
+      sendMessage(finalText);
+    }
+  };
+
+  const resetSilenceTimer = () => {
+    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+    // Allow 3.5 seconds of pause between items before auto-submitting
+    silenceTimerRef.current = setTimeout(() => {
+      if (listeningRef.current) {
+        stopAndSubmitVoice();
+      }
+    }, 3500);
+  };
+
+  const toggleMic = () => {
+    if (listeningRef.current) {
+      stopAndSubmitVoice();
+      return;
+    }
+
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SpeechRec) return;
+
+    const rec = new SpeechRec();
+    rec.lang = 'en-US';
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+
+    transcriptRef.current = '';
+    setLiveTranscript('');
+
+    let finalizedSoFar = '';
+
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const chunk = e.results[i][0]?.transcript || '';
+        if (e.results[i].isFinal) {
+          finalizedSoFar += (finalizedSoFar ? ', ' : '') + chunk.trim();
+        } else {
+          interim += chunk;
+        }
+      }
+      const combined = `${finalizedSoFar}${finalizedSoFar && interim ? ' ' : ''}${interim}`.trim();
+      transcriptRef.current = combined;
+      setLiveTranscript(combined);
+      resetSilenceTimer();
+    };
+
+    rec.onerror = (e) => {
+      if (e.error === 'no-speech' && listeningRef.current) {
+        return;
+      }
+      listeningRef.current = false;
+      setListening(false);
+      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+    };
+
+    rec.onend = () => {
+      // Keep listening across short breaths until the 3.5s silence timer fires or user taps stop
+      if (listeningRef.current) {
+        try {
+          rec.start();
+        } catch {
+          stopAndSubmitVoice();
+        }
+      }
+    };
+
+    recognitionRef.current = rec;
+    listeningRef.current = true;
+    setListening(true);
+    rec.start();
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal stack"
+        style={{ maxWidth: 640, padding: 22 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <div className="row">
+            <Sparkles size={22} className="gold-sparkle" />
+            <div>
+              <h3 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 22 }}>
+                Family Voice & Gemini Assistant
+              </h3>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                {geminiConfigured ? '✨ Powered by Google Gemini' : '⚡ Quick Local Mode (add Gemini API key in Settings for full AI)'}
+              </div>
+            </div>
+          </div>
+
+          <div className="row">
+            <button
+              type="button"
+              className={`btn btn-sm ${speakAloud ? 'btn-gold' : ''}`}
+              onClick={() => {
+                const next = !speakAloud;
+                setSpeakAloud(next);
+                localStorage.setItem('hub_speak_aloud', String(next));
+                if (!next && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+              }}
+              title={speakAloud ? 'Voice replies ON (click to mute)' : 'Voice replies muted (click to unmute)'}
+            >
+              {speakAloud ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={onClose}>
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* Big Tap-to-Speak Mic Button */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '6px 0' }}>
+          <button
+            type="button"
+            onClick={toggleMic}
+            disabled={!speechSupported}
+            style={{
+              width: 82,
+              height: 82,
+              borderRadius: '50%',
+              border: '3px solid var(--gold)',
+              background: listening
+                ? 'linear-gradient(135deg, #e11d48 0%, #f43f5e 100%)'
+                : 'linear-gradient(135deg, #273063 0%, #484f91 100%)',
+              color: '#fff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: speechSupported ? 'pointer' : 'not-allowed',
+              boxShadow: listening
+                ? '0 0 0 12px rgba(225, 29, 72, 0.22)'
+                : '0 10px 24px rgba(39, 48, 99, 0.28)',
+              transition: 'all 0.2s ease',
+            }}
+            title={speechSupported ? 'Tap to speak' : 'Voice recognition requires Chrome/Edge'}
+          >
+            {listening ? <MicOff size={32} /> : <Mic size={32} />}
+          </button>
+          <div style={{ fontSize: 13, fontWeight: 700, marginTop: 8, color: listening ? 'var(--danger)' : 'var(--text-muted)' }}>
+            {listening
+              ? 'Listening... take your time! Tap the red mic when done (or pause 3.5s).'
+              : speechSupported
+              ? 'Tap the mic to talk'
+              : 'Type your request below (mic needs Chrome/Edge)'}
+          </div>
+          {listening && liveTranscript && (
+            <div
+              style={{
+                marginTop: 8,
+                padding: '8px 14px',
+                borderRadius: 14,
+                background: 'var(--gold-soft)',
+                border: '1.5px solid var(--gold)',
+                fontSize: 14,
+                fontWeight: 600,
+                maxWidth: '100%',
+                textAlign: 'center',
+              }}
+            >
+              🎙️ “{liveTranscript}”
+            </div>
+          )}
+        </div>
+
+        {/* Chat History */}
+        <div
+          ref={scrollRef}
+          className="stack"
+          style={{
+            maxHeight: 260,
+            overflowY: 'auto',
+            padding: 12,
+            borderRadius: 18,
+            background: 'var(--bg)',
+            border: '1.5px solid var(--border)',
+            gap: 10,
+          }}
+        >
+          {messages.map((m) => (
+            <div
+              key={m.id}
+              style={{
+                alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
+                maxWidth: '88%',
+                padding: '10px 14px',
+                borderRadius: 18,
+                background: m.role === 'user' ? 'var(--navy)' : 'var(--surface)',
+                color: m.role === 'user' ? '#fff9e6' : 'var(--text)',
+                border: m.role === 'user' ? 'none' : '1.5px solid var(--border)',
+                fontSize: 14,
+                lineHeight: 1.45,
+              }}
+            >
+              <div>{m.text}</div>
+              {m.actions && m.actions.length > 0 && (
+                <div className="stack" style={{ gap: 4, marginTop: 8 }}>
+                  {m.actions.map((a, idx) => (
+                    <div
+                      key={idx}
+                      className="row"
+                      style={{
+                        gap: 6,
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: 'var(--success)',
+                        background: 'rgba(22, 163, 74, 0.1)',
+                        padding: '4px 10px',
+                        borderRadius: 999,
+                      }}
+                    >
+                      <CheckCircle2 size={14} /> {a.summary}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+          {loading && (
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', fontStyle: 'italic' }}>
+              ✨ Thinking...
+            </div>
+          )}
+        </div>
+
+        {/* Quick Example Chips */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {EXAMPLE_PROMPTS.map((ex) => (
+            <button
+              key={ex}
+              type="button"
+              className="pill"
+              style={{ fontSize: 12 }}
+              onClick={() => sendMessage(ex)}
+            >
+              “{ex}”
+            </button>
+          ))}
+        </div>
+
+        {/* Plain-English Input */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            sendMessage(input);
+          }}
+          className="row"
+        >
+          <input
+            className="input"
+            placeholder="Type or ask anything in plain English..."
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+          />
+          <button type="submit" className="btn btn-gold" disabled={loading}>
+            <Send size={16} /> Send
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};

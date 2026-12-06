@@ -1,0 +1,685 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Calendar,
+  CheckSquare,
+  Castle,
+  Home,
+  Image,
+  Mic,
+  Moon,
+  Newspaper,
+  Palette,
+  Puzzle,
+  Settings as SettingsIcon,
+  ShoppingCart,
+  Timer,
+  UtensilsCrossed,
+} from 'lucide-react';
+import { api } from './api';
+import {
+  BulletinNote,
+  CalendarEvent,
+  Countdown,
+  CustomList,
+  DisneyPayload,
+  Doodle,
+  FamilyMember,
+  GoogleStatus,
+  MealPlanEntry,
+  NavTab,
+  OnThisDayPayload,
+  PhotoStatus,
+  Recipe,
+  Settings,
+  SportsTeamStatus,
+  TimerItem,
+  TodayPuzzlesPayload,
+  TodoItem,
+  WeatherData,
+} from './types';
+import { OverviewView } from './modules/OverviewView';
+import { CalendarView } from './modules/CalendarView';
+import { TodosView } from './modules/TodosView';
+import { MealsListsView } from './modules/MealsListsView';
+import { ShoppingView } from './modules/ShoppingView';
+import { DisneyView } from './modules/DisneyView';
+import { DrawingPadView } from './modules/DrawingPadView';
+import { PuzzlesView } from './modules/PuzzlesView';
+import { SettingsView } from './modules/SettingsView';
+import { ScreensaverOverlay } from './components/ScreensaverOverlay';
+import { VoiceAssistantModal } from './components/VoiceAssistantModal';
+import { formatRemaining, getTimerRemainingSeconds, TimersModal } from './components/TimersModal';
+
+function playAlarmChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AudioCtx();
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.18, ctx.currentTime + i * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.14 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.14);
+      osc.stop(ctx.currentTime + i * 0.14 + 0.36);
+    });
+  } catch {
+    // audio context may require prior user gesture
+  }
+}
+
+function isWithinSleepWindow(now: Date, startHHMM: string, endHHMM: string): boolean {
+  if (!startHHMM || !endHHMM) return false;
+  const [sh, sm] = startHHMM.split(':').map(Number);
+  const [eh, em] = endHHMM.split(':').map(Number);
+  const cur = now.getHours() * 60 + now.getMinutes();
+  const start = sh * 60 + sm;
+  const end = eh * 60 + em;
+  if (start < end) return cur >= start && cur < end;
+  return cur >= start || cur < end;
+}
+
+export const App: React.FC = () => {
+  const [tab, setTab] = useState<NavTab>('overview');
+  const [now, setNow] = useState(() => new Date());
+
+  const [settings, setSettings] = useState<Settings>({
+    hub_name: 'Our Family Hub',
+    setup_complete: 'false',
+    weather_city: 'Orlando, FL',
+    weather_lat: '28.5383',
+    weather_lon: '-81.3792',
+    weather_units: 'fahrenheit',
+    nas_photo_path: '',
+    screensaver_idle_minutes: '10',
+    screensaver_interval_seconds: '15',
+    sleep_enabled: 'true',
+    sleep_start: '22:00',
+    sleep_end: '06:00',
+    google_client_id: '',
+    google_client_secret: '',
+    google_last_sync: '',
+    theme_mode: 'storybook',
+  });
+
+  const [members, setMembers] = useState<FamilyMember[]>([]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [googleStatus, setGoogleStatus] = useState<GoogleStatus | null>(null);
+  const [todos, setTodos] = useState<TodoItem[]>([]);
+  const [meals, setMeals] = useState<MealPlanEntry[]>([]);
+  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [lists, setLists] = useState<CustomList[]>([]);
+  const [countdowns, setCountdowns] = useState<Countdown[]>([]);
+  const [bulletin, setBulletin] = useState<BulletinNote[]>([]);
+  const [doodles, setDoodles] = useState<Doodle[]>([]);
+  const [disney, setDisney] = useState<DisneyPayload | null>(null);
+  const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [photos, setPhotos] = useState<PhotoStatus | null>(null);
+  const [onThisDay, setOnThisDay] = useState<OnThisDayPayload | null>(null);
+  const [timers, setTimers] = useState<TimerItem[]>([]);
+  const [sports, setSports] = useState<SportsTeamStatus[]>([]);
+  const [puzzles, setPuzzles] = useState<TodayPuzzlesPayload | null>(null);
+
+  const [overlayMode, setOverlayMode] = useState<'none' | 'photos' | 'newspaper' | 'sleep'>('none');
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [timersOpen, setTimersOpen] = useState(false);
+  const [liveToast, setLiveToast] = useState('');
+  const announcedTimersRef = useRef<Set<number>>(new Set());
+  const sleepSnoozeUntil = useRef<number>(0);
+  const lastActivity = useRef<number>(Date.now());
+
+  const refreshAll = useCallback(async () => {
+    try {
+      const [
+        s,
+        m,
+        ev,
+        gs,
+        td,
+        ml,
+        rc,
+        ls,
+        cd,
+        bn,
+        dd,
+        ds,
+        tm,
+      ] = await Promise.all([
+        api.get<Settings>('/api/settings'),
+        api.get<FamilyMember[]>('/api/members'),
+        api.get<CalendarEvent[]>('/api/events'),
+        api.get<GoogleStatus>('/api/google/status'),
+        api.get<TodoItem[]>('/api/todos'),
+        api.get<MealPlanEntry[]>('/api/meals'),
+        api.get<Recipe[]>('/api/recipes'),
+        api.get<CustomList[]>('/api/lists'),
+        api.get<Countdown[]>('/api/countdowns'),
+        api.get<BulletinNote[]>('/api/bulletin'),
+        api.get<Doodle[]>('/api/doodles'),
+        api.get<DisneyPayload>('/api/disney'),
+        api.get<TimerItem[]>('/api/timers'),
+      ]);
+      setSettings(s);
+      setMembers(m);
+      setEvents(ev);
+      setGoogleStatus(gs);
+      setTodos(td);
+      setMeals(ml);
+      setRecipes(rc);
+      setLists(ls);
+      setCountdowns(cd);
+      setBulletin(bn);
+      setDoodles(dd);
+      setDisney(ds);
+      setTimers(tm);
+    } catch (err) {
+      console.error('Failed loading hub data:', err);
+    }
+  }, []);
+
+  const refreshPhotos = useCallback(async () => {
+    try {
+      const otd = await api.get<OnThisDayPayload & { scanning?: boolean }>('/api/photos/on-this-day');
+      setOnThisDay(otd);
+      if (otd.scanning) {
+        setTimeout(() => {
+          api.get<OnThisDayPayload>('/api/photos/on-this-day').then(setOnThisDay).catch(() => {});
+        }, 3500);
+      }
+    } catch {
+      // optional
+    }
+    try {
+      const ph = await api.get<PhotoStatus>('/api/photos');
+      setPhotos(ph);
+    } catch {
+      // optional
+    }
+  }, []);
+
+  const refreshWeather = useCallback(async () => {
+    try {
+      const w = await api.get<WeatherData>('/api/weather');
+      setWeather(w);
+    } catch {
+      // weather optional offline
+    }
+  }, []);
+
+  const refreshSports = useCallback(async () => {
+    try {
+      const sp = await api.get<SportsTeamStatus[]>('/api/sports');
+      setSports(sp);
+    } catch {
+      // sports optional offline
+    }
+  }, []);
+
+  const refreshPuzzles = useCallback(async () => {
+    try {
+      const pz = await api.get<TodayPuzzlesPayload>('/api/puzzles/today');
+      setPuzzles(pz);
+    } catch {
+      // puzzles optional
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshAll();
+    refreshWeather();
+    refreshPhotos();
+    refreshSports();
+    refreshPuzzles();
+    const dataTimer = setInterval(refreshAll, 60 * 1000);
+    const weatherTimer = setInterval(refreshWeather, 15 * 60 * 1000);
+    const photoTimer = setInterval(refreshPhotos, 30 * 60 * 1000);
+    const sportsTimer = setInterval(refreshSports, 10 * 60 * 1000);
+    const puzzlesTimer = setInterval(refreshPuzzles, 5 * 60 * 1000);
+
+    // Live SSE stream for hands-free wake-word actions & screen wake
+    const es = new EventSource('/api/hub-events');
+    es.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data) as {
+          type: string;
+          reply?: string;
+          actions?: { summary: string }[];
+        };
+        if (msg.type === 'timer_update') {
+          api.get<TimerItem[]>('/api/timers').then(setTimers).catch(() => {});
+        } else if (msg.type === 'assistant_action') {
+          lastActivity.current = Date.now();
+          setOverlayMode((prev) => (prev === 'photos' || prev === 'newspaper' ? 'none' : prev));
+          refreshAll();
+          const summary =
+            msg.actions && msg.actions.length > 0
+              ? msg.actions.map((a) => a.summary).join(' · ')
+              : msg.reply || 'Updated!';
+          setLiveToast(`🎙️ ${summary}`);
+          setTimeout(() => setLiveToast(''), 5500);
+        }
+      } catch {
+        // ignore malformed SSE
+      }
+    };
+
+    return () => {
+      clearInterval(dataTimer);
+      clearInterval(weatherTimer);
+      clearInterval(photoTimer);
+      clearInterval(sportsTimer);
+      clearInterval(puzzlesTimer);
+      es.close();
+    };
+  }, [refreshAll, refreshWeather, refreshPhotos, refreshSports, refreshPuzzles]);
+
+  // Apply theme attribute
+  useEffect(() => {
+    document.documentElement.setAttribute(
+      'data-theme',
+      settings.theme_mode === 'starlight' ? 'starlight' : 'storybook'
+    );
+    document.title = settings.hub_name || 'Family Hub';
+  }, [settings.theme_mode, settings.hub_name]);
+
+  // Clock + Idle Screensaver + Scheduled Sleep Mode monitor
+  useEffect(() => {
+    const bump = () => {
+      lastActivity.current = Date.now();
+    };
+    window.addEventListener('pointerdown', bump);
+    window.addEventListener('keydown', bump);
+
+    const tick = setInterval(() => {
+      const current = new Date();
+      setNow(current);
+
+      // Check scheduled sleep mode
+      if (
+        settings.sleep_enabled === 'true' &&
+        Date.now() > sleepSnoozeUntil.current &&
+        isWithinSleepWindow(current, settings.sleep_start, settings.sleep_end)
+      ) {
+        setOverlayMode('sleep');
+        return;
+      }
+
+      // Check idle screensaver timeout
+      const idleMin = Number(settings.screensaver_idle_minutes || '0');
+      const idleStyle = settings.screensaver_style === 'photos' ? 'photos' : 'newspaper';
+      if (idleMin > 0 && Date.now() - lastActivity.current > idleMin * 60 * 1000) {
+        setOverlayMode((prev) => (prev === 'none' ? idleStyle : prev));
+      }
+    }, 1000);
+
+    return () => {
+      clearInterval(tick);
+      window.removeEventListener('pointerdown', bump);
+      window.removeEventListener('keydown', bump);
+    };
+  }, [
+    settings.sleep_enabled,
+    settings.sleep_start,
+    settings.sleep_end,
+    settings.screensaver_idle_minutes,
+    settings.screensaver_style,
+  ]);
+
+  const nextEvent = useMemo(() => {
+    const isoNow = new Date().toISOString();
+    return events.find((e) => e.start_time >= isoNow) || null;
+  }, [events]);
+
+  const ringingTimers = useMemo(() => {
+    const ms = now.getTime();
+    return timers.filter(
+      (t) => (t.paused_remaining_seconds === null || t.paused_remaining_seconds === undefined) && getTimerRemainingSeconds(t, ms) === 0
+    );
+  }, [timers, now]);
+
+  const primaryActiveTimer = useMemo(() => {
+    return timers.find((t) => t.kind === 'timer') || timers[0] || null;
+  }, [timers]);
+
+  // Wake screen, chime, and speak alert when a timer or reminder finishes!
+  useEffect(() => {
+    if (ringingTimers.length === 0) return;
+    setOverlayMode('none');
+    lastActivity.current = Date.now();
+
+    for (const rt of ringingTimers) {
+      if (!announcedTimersRef.current.has(rt.id)) {
+        announcedTimersRef.current.add(rt.id);
+        playAlarmChime();
+        if (localStorage.getItem('hub_speak_aloud') !== 'false' && 'speechSynthesis' in window) {
+          try {
+            const spoken =
+              rt.kind === 'reminder' ? `Reminder: ${rt.label}` : `Time's up! Your ${rt.label} is done!`;
+            window.speechSynthesis.speak(new SpeechSynthesisUtterance(spoken));
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+
+    const chimeLoop = setInterval(() => {
+      playAlarmChime();
+    }, 4500);
+    return () => clearInterval(chimeLoop);
+  }, [ringingTimers]);
+
+  const navItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'overview', label: 'Home', icon: <Home size={22} /> },
+    { id: 'calendar', label: 'Calendar', icon: <Calendar size={22} /> },
+    { id: 'shopping', label: 'Shopping', icon: <ShoppingCart size={22} /> },
+    { id: 'meals', label: 'Meals', icon: <UtensilsCrossed size={22} /> },
+    { id: 'todos', label: 'To-Dos', icon: <CheckSquare size={22} /> },
+    { id: 'disney', label: 'Disney', icon: <Castle size={22} /> },
+    { id: 'draw', label: 'Draw', icon: <Palette size={22} /> },
+    { id: 'puzzles', label: 'Puzzles', icon: <Puzzle size={22} /> },
+  ];
+
+  return (
+    <div className="app-shell">
+      {/* Left Navigation Rail */}
+      <aside className="nav-rail">
+        <div className="nav-brand" onClick={() => setTab('overview')} title="Home">
+          🏰
+        </div>
+        <nav className="nav-items">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              className={`nav-btn ${tab === item.id ? 'active' : ''}`}
+              onClick={() => setTab(item.id)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+          <button
+            className={`nav-btn ${timersOpen || primaryActiveTimer ? 'active' : ''}`}
+            onClick={() => setTimersOpen(true)}
+            title="Kitchen Timers & Reminders"
+          >
+            <Timer size={22} />
+            <span>
+              {primaryActiveTimer
+                ? formatRemaining(getTimerRemainingSeconds(primaryActiveTimer, now.getTime()))
+                : 'Timers'}
+            </span>
+          </button>
+          <button
+            className={`nav-btn ${overlayMode === 'photos' ? 'active' : ''}`}
+            onClick={() => setOverlayMode('photos')}
+            title="Launch NAS Photo Frame"
+          >
+            <Image size={22} />
+            <span>Photos</span>
+          </button>
+          <button
+            className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}
+            onClick={() => setTab('settings')}
+            style={{ marginLeft: 'auto' }}
+            title="Settings"
+          >
+            <SettingsIcon size={22} />
+            <span>Settings</span>
+          </button>
+        </nav>
+      </aside>
+
+      {/* Top Bar */}
+      <header className="top-bar">
+        <div className="top-brand">
+          <h1 className="hub-title">
+            <span className="gold-sparkle">✦</span> {settings.hub_name || 'Our Family Hub'}
+          </h1>
+        </div>
+
+        <div className="top-right">
+          {weather && (
+            <div className="weather-pill" title={weather.city}>
+              <span style={{ fontSize: 18 }}>{weather.icon}</span>
+              <span>
+                {weather.temperature}°{weather.units === 'celsius' ? 'C' : 'F'}
+              </span>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                H:{weather.high}° L:{weather.low}°
+              </span>
+            </div>
+          )}
+
+          <button
+            className="icon-btn"
+            style={{ background: 'linear-gradient(135deg, #f3be52 0%, #f7cf78 100%)', color: '#252b4a', borderColor: '#eab340' }}
+            onClick={() => setVoiceOpen(true)}
+            title="Talk to Family Hub & Google Gemini"
+          >
+            <Mic size={18} />
+            <span>Ask Gemini</span>
+          </button>
+
+          <button className="icon-btn" onClick={() => setOverlayMode('newspaper')} title="Launch Family Newspaper Screensaver">
+            <Newspaper size={18} />
+            <span>Gazette</span>
+          </button>
+
+          <button
+            className="icon-btn"
+            onClick={() => setOverlayMode('sleep')}
+            title="Night Sleep Clock"
+            style={{ padding: '0 12px' }}
+          >
+            <Moon size={18} />
+          </button>
+
+          <div className="clock-pill">
+            <div className="clock-time">
+              {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+            </div>
+            <div className="clock-date">
+              {now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="main-content">
+        {tab === 'overview' && (
+          <OverviewView
+            events={events}
+            members={members}
+            todos={todos}
+            meals={meals}
+            countdowns={countdowns}
+            bulletin={bulletin}
+            doodles={doodles}
+            disney={disney}
+            weather={weather}
+            sports={sports}
+            onNavigate={setTab}
+            onRefresh={refreshAll}
+          />
+        )}
+        {tab === 'calendar' && (
+          <CalendarView
+            events={events}
+            members={members}
+            googleStatus={googleStatus}
+            onRefresh={refreshAll}
+          />
+        )}
+        {tab === 'todos' && <TodosView todos={todos} members={members} onRefresh={refreshAll} />}
+        {tab === 'meals' && (
+          <MealsListsView meals={meals} recipes={recipes} lists={lists} onRefresh={refreshAll} />
+        )}
+        {tab === 'shopping' && <ShoppingView lists={lists} onRefresh={refreshAll} />}
+        {tab === 'disney' && <DisneyView disney={disney} onRefresh={refreshAll} />}
+        {tab === 'draw' && <DrawingPadView doodles={doodles} onRefresh={refreshAll} />}
+        {tab === 'puzzles' && <PuzzlesView members={members} onSolved={refreshPuzzles} />}
+        {tab === 'settings' && (
+          <SettingsView
+            settings={settings}
+            members={members}
+            onRefreshAll={() => {
+              refreshAll();
+              refreshWeather();
+              refreshPhotos();
+            }}
+          />
+        )}
+      </main>
+
+      {/* Live Toast from Hands-Free Wake Word */}
+      {liveToast && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 86,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 180,
+            background: 'linear-gradient(135deg, #273063 0%, #484f91 100%)',
+            color: '#ffe8a3',
+            padding: '12px 22px',
+            borderRadius: 999,
+            border: '2px solid var(--gold)',
+            boxShadow: '0 12px 32px rgba(25, 29, 62, 0.35)',
+            fontWeight: 700,
+            fontSize: 15,
+            maxWidth: '90vw',
+          }}
+        >
+          {liveToast}
+        </div>
+      )}
+
+      {/* Ringing Timer / Reminder Alert Banner */}
+      {ringingTimers.length > 0 && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 86,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 250,
+            background: 'linear-gradient(135deg, #24201c 0%, #3a3228 100%)',
+            color: '#f8f3e6',
+            padding: '16px 24px',
+            borderRadius: 22,
+            border: '2px solid var(--gold)',
+            boxShadow: '0 16px 44px rgba(0, 0, 0, 0.42)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 16,
+            flexWrap: 'wrap',
+            maxWidth: '92vw',
+          }}
+        >
+          <span style={{ fontSize: 28 }}>{ringingTimers[0].kind === 'reminder' ? '🔔' : '⏰'}</span>
+          <div>
+            <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.1em', color: '#f6dc95', fontWeight: 700 }}>
+              {ringingTimers[0].kind === 'reminder' ? 'Reminder' : 'Timer Done!'}
+            </div>
+            <div style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 700 }}>
+              {ringingTimers[0].label}
+            </div>
+          </div>
+          <div className="row">
+            <button
+              className="btn btn-sm"
+              style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.28)' }}
+              onClick={async () => {
+                announcedTimersRef.current.delete(ringingTimers[0].id);
+                await api.put(`/api/timers/${ringingTimers[0].id}`, { action: 'snooze', add_seconds: 300 });
+                refreshAll();
+              }}
+            >
+              +5 Min Snooze
+            </button>
+            <button
+              className="btn btn-sm btn-gold"
+              onClick={async () => {
+                announcedTimersRef.current.delete(ringingTimers[0].id);
+                await api.put(`/api/timers/${ringingTimers[0].id}`, { action: 'dismiss' });
+                refreshAll();
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Timers & Short-Term Reminders Modal */}
+      <TimersModal
+        open={timersOpen}
+        timers={timers}
+        nowMs={now.getTime()}
+        onClose={() => setTimersOpen(false)}
+        onRefresh={refreshAll}
+      />
+
+      {/* Voice & Google Gemini Assistant Modal */}
+      <VoiceAssistantModal
+        open={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
+        onActionCompleted={refreshAll}
+        geminiConfigured={Boolean(settings.gemini_api_key)}
+      />
+
+      {/* Fullscreen Photo Frame, Newspaper, or Night Sleep Mode */}
+      {overlayMode !== 'none' && (
+        <ScreensaverOverlay
+          mode={overlayMode}
+          hubName={settings.hub_name || 'Our Family Hub'}
+          photos={photos}
+          onThisDay={onThisDay}
+          intervalSeconds={Number(settings.screensaver_interval_seconds || '15')}
+          weather={weather}
+          todayEvents={events.filter((e) => {
+            const d = new Date();
+            const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            return e.start_time.slice(0, 10) === today;
+          })}
+          nextEvent={nextEvent}
+          tonightMeal={
+            meals.find((m) => {
+              const d = new Date();
+              const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+              return m.date === today;
+            }) || null
+          }
+          todos={todos}
+          members={members}
+          lists={lists}
+          bulletin={bulletin}
+          countdowns={countdowns}
+          activeTrip={disney?.activeTrip || null}
+          sports={sports}
+          puzzles={puzzles}
+          activeTimerLabel={
+            primaryActiveTimer
+              ? `⏱️ ${primaryActiveTimer.label}: ${formatRemaining(getTimerRemainingSeconds(primaryActiveTimer, now.getTime()))}`
+              : null
+          }
+          onWake={() => {
+            lastActivity.current = Date.now();
+            if (overlayMode === 'sleep') {
+              // Snooze sleep mode for 15 minutes when manually tapped awake overnight
+              sleepSnoozeUntil.current = Date.now() + 15 * 60 * 1000;
+            }
+            setOverlayMode('none');
+          }}
+        />
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,810 @@
+import { db, getSetting } from '../db/database.js';
+import { getGoogleStatus, pushCreateEventToGoogle } from './googleCalendar.js';
+
+export interface AssistantActionResult {
+  type: string;
+  summary: string;
+}
+
+export interface AssistantResponse {
+  reply: string;
+  actions: AssistantActionResult[];
+  usedGemini: boolean;
+}
+
+function getTodayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function normalizeStoreQuery(raw: string): string {
+  const s = raw.toLowerCase().trim();
+  if (/hy\s*-?\s*v|high\s*-?\s*v|hi\s*-?\s*v|hyvee|ivy|grocery|groceries|shopping/.test(s)) return 'hy-vee';
+  if (/menard|minard/.test(s)) return 'menards';
+  if (/target/.test(s)) return 'target';
+  if (/amazon/.test(s)) return 'amazon';
+  return s;
+}
+
+function guessGroceryCategory(itemName: string): string {
+  const s = itemName.toLowerCase();
+  if (/milk|cheese|butter|yogurt|cream|egg|sour cream|half and half/.test(s)) return 'Dairy';
+  if (/apple|banana|berr|strawberr|blueberr|grape|orange|lemon|lime|lettuce|spinach|tomato|onion|potato|carrot|broccoli|avocado|pepper|salad|fruit|veggie|celery|cucumber/.test(s))
+    return 'Produce';
+  if (/chicken|beef|pork|steak|bacon|sausage|turkey|ham|salmon|shrimp|fish|meat|deli/.test(s)) return 'Meat & Deli';
+  if (/bread|bagel|bun|roll|tortilla|muffin|donut|cake|bakery|croissant/.test(s)) return 'Bakery';
+  if (/ice cream|frozen|pizza|waffle|nugget|fries/.test(s)) return 'Frozen';
+  if (/paper towel|toilet paper|soap|detergent|shampoo|toothpaste|trash bag|foil|ziploc|napkin|cleaner|dish/.test(s))
+    return 'Household';
+  if (/pasta|rice|cereal|sauce|soup|beans|chips|cracker|coffee|tea|sugar|flour|oil|peanut butter|jelly|snack|oat|granola|salsa/.test(s))
+    return 'Pantry';
+  return 'Other';
+}
+
+function findStoreList(storeName: string): { id: number; name: string; is_grocery: number } | undefined {
+  const lists = db.prepare('SELECT id, name, is_grocery FROM custom_lists ORDER BY is_grocery DESC, id ASC').all() as {
+    id: number;
+    name: string;
+    is_grocery: number;
+  }[];
+  if (!storeName) return lists[0];
+  const normalized = normalizeStoreQuery(storeName);
+  const needle = normalized.replace(/[^a-z0-9]/g, '');
+  const exact = lists.find((l) => l.name.toLowerCase().replace(/[^a-z0-9]/g, '').includes(needle));
+  return exact || lists[0];
+}
+
+function findMemberId(memberName?: string): number | null {
+  if (!memberName) return null;
+  const members = db.prepare('SELECT id, name FROM family_members').all() as { id: number; name: string }[];
+  const needle = memberName.toLowerCase().trim();
+  const match = members.find((m) => m.name.toLowerCase().includes(needle));
+  return match ? match.id : null;
+}
+
+function decodeXml(s: string): string {
+  return s
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function performLiveWebSearch(query: string): Promise<string> {
+  const results: string[] = [];
+
+  // 1. Live Google News RSS search (sports, current events, rankings, weather, news)
+  try {
+    const newsUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
+    const res = await fetch(newsUrl, { signal: AbortSignal.timeout(4500) });
+    if (res.ok) {
+      const xml = await res.text();
+      const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 8);
+      for (const m of items) {
+        const block = m[1];
+        const title = decodeXml(block.match(/<title>([\s\S]*?)<\/title>/)?.[1] || '');
+        const pubDate = decodeXml(block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] || '');
+        const desc = decodeXml(block.match(/<description>([\s\S]*?)<\/description>/)?.[1] || '');
+        if (title) {
+          results.push(`- [${pubDate.slice(0, 16)}] ${title}${desc && desc !== title ? ` — ${desc.slice(0, 140)}` : ''}`);
+        }
+      }
+    }
+  } catch {
+    // ignore news failure
+  }
+
+  // 2. Wikipedia summary fallback for general factual lookups
+  if (results.length < 3) {
+    try {
+      const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=3&format=json`;
+      const res = await fetch(wikiUrl, { signal: AbortSignal.timeout(3500) });
+      if (res.ok) {
+        const j = (await res.json()) as { query?: { search?: { title: string; snippet: string }[] } };
+        for (const item of j.query?.search || []) {
+          results.push(`- ${item.title}: ${decodeXml(item.snippet)}`);
+        }
+      }
+    } catch {
+      // ignore wiki failure
+    }
+  }
+
+  return results.length > 0 ? results.join('\n') : 'No live search results found for that query.';
+}
+
+async function executeToolCall(
+  name: string,
+  args: Record<string, unknown>
+): Promise<{ action?: AssistantActionResult; toolOutput: Record<string, unknown> }> {
+  if (name === 'web_search') {
+    const q = String(args.query || '').trim();
+    const summary = q ? await performLiveWebSearch(q) : 'Empty query';
+    return {
+      toolOutput: { query: q, results: summary },
+    };
+  }
+
+  if (name === 'add_shopping_items') {
+    const store = String(args.store || 'Hy-Vee');
+    const list = findStoreList(store);
+    if (!list) return { action: { type: 'error', summary: 'No shopping lists found.' }, toolOutput: { ok: false } };
+
+    const rawItems = Array.isArray(args.items) ? args.items : [];
+    const addedNames: string[] = [];
+    for (const entry of rawItems) {
+      if (typeof entry === 'string' && entry.trim()) {
+        db.prepare('INSERT INTO list_items (list_id, name, category) VALUES (?, ?, ?)').run(
+          list.id,
+          entry.trim(),
+          list.is_grocery ? guessGroceryCategory(entry.trim()) : 'To Buy'
+        );
+        addedNames.push(entry.trim());
+      } else if (entry && typeof entry === 'object') {
+        const obj = entry as { name?: string; category?: string; quantity?: string };
+        if (obj.name?.trim()) {
+          db.prepare('INSERT INTO list_items (list_id, name, category, quantity) VALUES (?, ?, ?, ?)').run(
+            list.id,
+            obj.name.trim(),
+            list.is_grocery ? obj.category || guessGroceryCategory(obj.name.trim()) : 'To Buy',
+            obj.quantity || ''
+          );
+          addedNames.push(obj.name.trim());
+        }
+      }
+    }
+    const summary = `Added ${addedNames.join(', ')} to ${list.name}`;
+    return {
+      action: { type: 'shopping', summary },
+      toolOutput: { ok: true, summary },
+    };
+  }
+
+  if (name === 'add_todo') {
+    const title = String(args.title || '').trim();
+    if (!title) return { action: { type: 'error', summary: 'Missing task title.' }, toolOutput: { ok: false } };
+    const memberId = findMemberId(args.member_name ? String(args.member_name) : undefined);
+    const dueDate = args.due_date ? String(args.due_date) : null;
+    db.prepare('INSERT INTO todos (member_id, title, due_date) VALUES (?, ?, ?)').run(memberId, title, dueDate);
+    const summary = `Added to-do: "${title}"${args.member_name ? ` for ${args.member_name}` : ''}`;
+    return {
+      action: { type: 'todo', summary },
+      toolOutput: { ok: true, summary },
+    };
+  }
+
+  if (name === 'add_calendar_event') {
+    const title = String(args.title || '').trim();
+    const date = String(args.date || getTodayIso());
+    const allDay = Boolean(args.all_day ?? !args.start_time);
+    const startTimeStr = String(args.start_time || '09:00');
+    const endTimeStr = String(args.end_time || '10:00');
+    const start_time = allDay ? date : new Date(`${date}T${startTimeStr}:00`).toISOString();
+    const end_time = allDay ? date : new Date(`${date}T${endTimeStr}:00`).toISOString();
+    const location = String(args.location || '');
+    const memberId = findMemberId(args.member_name ? String(args.member_name) : undefined);
+
+    let googleEventId: string | null = null;
+    let googleCalId: string | null = null;
+    if (getGoogleStatus().connected) {
+      const primaryCal = db.prepare('SELECT id FROM google_calendars WHERE selected = 1 LIMIT 1').get() as
+        | { id: string }
+        | undefined;
+      if (primaryCal) {
+        googleCalId = primaryCal.id;
+        try {
+          googleEventId = await pushCreateEventToGoogle({
+            calendarId: googleCalId,
+            title,
+            location,
+            start_time,
+            end_time,
+            all_day: allDay,
+          });
+        } catch {
+          // keep local if push fails
+        }
+      }
+    }
+
+    db.prepare(
+      `INSERT INTO calendar_events (google_event_id, google_calendar_id, title, location, start_time, end_time, all_day, member_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(googleEventId, googleCalId, title, location, start_time, end_time, allDay ? 1 : 0, memberId);
+
+    const summary = `Scheduled "${title}" on ${date}${allDay ? ' (All Day)' : ` at ${startTimeStr}`}`;
+    return {
+      action: { type: 'calendar', summary },
+      toolOutput: { ok: true, summary },
+    };
+  }
+
+  if (name === 'set_dinner_meal') {
+    const date = String(args.date || getTodayIso());
+    const mealName = String(args.meal_name || '').trim();
+    const notes = String(args.notes || '');
+    if (!mealName) return { action: { type: 'error', summary: 'Missing meal name.' }, toolOutput: { ok: false } };
+    db.prepare(
+      `INSERT INTO meal_plan (date, meal_name, notes, ingredients_json)
+       VALUES (?, ?, ?, '[]')
+       ON CONFLICT(date) DO UPDATE SET meal_name = excluded.meal_name, notes = excluded.notes`
+    ).run(date, mealName, notes);
+    const summary = `Set dinner on ${date} to "${mealName}"`;
+    return {
+      action: { type: 'meal', summary },
+      toolOutput: { ok: true, summary },
+    };
+  }
+
+  if (name === 'set_timer') {
+    const label = String(args.label || 'Kitchen Timer').trim() || 'Kitchen Timer';
+    const minutes = Number(args.minutes || 0);
+    const seconds = Number(args.seconds || 0);
+    const totalSeconds = Math.max(1, Math.round(minutes * 60 + seconds));
+    const targetTime = new Date(Date.now() + totalSeconds * 1000).toISOString();
+    db.prepare('INSERT INTO timers (kind, label, duration_seconds, target_time) VALUES (?, ?, ?, ?)').run(
+      'timer',
+      label,
+      totalSeconds,
+      targetTime
+    );
+    const prettyDur =
+      minutes >= 1 && seconds > 0
+        ? `${minutes}m ${seconds}s`
+        : minutes >= 1
+        ? `${minutes} minute${minutes === 1 ? '' : 's'}`
+        : `${totalSeconds} seconds`;
+    const summary = `Started ${prettyDur} timer: "${label}"`;
+    return { action: { type: 'timer', summary }, toolOutput: { ok: true, summary } };
+  }
+
+  if (name === 'set_reminder') {
+    const label = String(args.label || 'Reminder').trim() || 'Reminder';
+    const inMinutes = Number(args.in_minutes || 0);
+    const timeOfDay = args.time_of_day ? String(args.time_of_day).trim() : '';
+    let targetDate: Date;
+
+    if (inMinutes > 0) {
+      targetDate = new Date(Date.now() + inMinutes * 60 * 1000);
+    } else if (/^\d{1,2}:\d{2}$/.test(timeOfDay)) {
+      const [h, m] = timeOfDay.split(':').map(Number);
+      targetDate = new Date();
+      targetDate.setHours(h, m, 0, 0);
+      if (targetDate.getTime() <= Date.now()) {
+        targetDate.setDate(targetDate.getDate() + 1);
+      }
+    } else {
+      targetDate = new Date(Date.now() + 15 * 60 * 1000);
+    }
+
+    const durationSeconds = Math.max(1, Math.round((targetDate.getTime() - Date.now()) / 1000));
+    db.prepare('INSERT INTO timers (kind, label, duration_seconds, target_time) VALUES (?, ?, ?, ?)').run(
+      'reminder',
+      label,
+      durationSeconds,
+      targetDate.toISOString()
+    );
+    const timeLabel = targetDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const summary = `Set reminder "${label}" for ${timeLabel}`;
+    return { action: { type: 'reminder', summary }, toolOutput: { ok: true, summary } };
+  }
+
+  if (name === 'add_bulletin_note') {
+    const title = String(args.title || 'Voice Note');
+    const body = String(args.body || '').trim();
+    if (!body) return { action: { type: 'error', summary: 'Missing note text.' }, toolOutput: { ok: false } };
+    db.prepare('INSERT INTO bulletin_notes (title, body, author, pinned) VALUES (?, ?, ?, 1)').run(
+      title,
+      body,
+      'Voice'
+    );
+    const summary = `Pinned note: "${body}"`;
+    return {
+      action: { type: 'bulletin', summary },
+      toolOutput: { ok: true, summary },
+    };
+  }
+
+  return { toolOutput: { error: `Unknown action: ${name}` } };
+}
+
+function buildHubContext(): string {
+  const today = getTodayIso();
+  const nowStr = new Date().toLocaleString();
+  const hubName = getSetting('hub_name', 'Our Family Hub');
+  const members = db.prepare('SELECT name FROM family_members').all() as { name: string }[];
+  const stores = db.prepare('SELECT name FROM custom_lists ORDER BY sort_order ASC').all() as { name: string }[];
+  const todayEvents = db
+    .prepare('SELECT title, start_time, all_day FROM calendar_events WHERE start_time LIKE ? ORDER BY start_time ASC')
+    .all(`${today}%`) as { title: string; start_time: string; all_day: number }[];
+  const tonightMeal = db.prepare('SELECT meal_name FROM meal_plan WHERE date = ?').get(today) as
+    | { meal_name: string }
+    | undefined;
+  const activeTrip = db.prepare('SELECT name, resort, start_date FROM disney_trips WHERE is_active = 1 LIMIT 1').get() as
+    | { name: string; resort: string; start_date: string }
+    | undefined;
+
+  return [
+    `Hub Name: ${hubName}`,
+    `Current Local Date/Time: ${nowStr} (ISO date: ${today})`,
+    `Family Members: ${members.map((m) => m.name).join(', ') || 'None added yet'}`,
+    `Shopping Stores: ${stores.map((s) => s.name).join(', ')}`,
+    `Today's Events: ${todayEvents.length ? todayEvents.map((e) => e.title).join('; ') : 'None'}`,
+    `Tonight's Dinner: ${tonightMeal ? tonightMeal.meal_name : 'Not planned yet'}`,
+    `Next Disney Trip: ${activeTrip ? `${activeTrip.name} (${activeTrip.resort}) starting ${activeTrip.start_date}` : 'Not set yet'}`,
+    `Favorite Sports Teams: Nebraska Cornhuskers Football, Nebraska Cornhuskers Volleyball, Notre Dame Fighting Irish Football, Benedictine College Football, Los Angeles Kings, Anaheim Ducks, Iowa Wild, Buffalo Bills, Buffalo Sabres, Los Angeles Dodgers`,
+  ].join('\n');
+}
+
+const GEMINI_TOOLS = [
+  {
+    functionDeclarations: [
+      {
+        name: 'web_search',
+        description:
+          'Search live news and web information for current events, sports scores/rankings (e.g. College Football Playoff, NFL, NBA), recent news, or up-to-date facts.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: {
+              type: 'STRING',
+              description: 'Concise search query for current news or facts.',
+            },
+          },
+          required: ['query'],
+        },
+      },
+      {
+        name: 'add_shopping_items',
+        description: 'Add one or more items to a family shopping store list (e.g. Hy-Vee, Target, Menards, Amazon).',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            store: {
+              type: 'STRING',
+              description: 'Store name such as Hy-Vee, Target, Menards, or Amazon. Defaults to Hy-Vee for groceries.',
+            },
+            items: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                properties: {
+                  name: { type: 'STRING' },
+                  category: {
+                    type: 'STRING',
+                    description: 'For groceries: Produce, Dairy, Meat & Deli, Bakery, Pantry, Frozen, Household, or Other.',
+                  },
+                  quantity: { type: 'STRING' },
+                },
+                required: ['name'],
+              },
+            },
+          },
+          required: ['store', 'items'],
+        },
+      },
+      {
+        name: 'add_todo',
+        description: 'Add a task to a family member or Household to-do list.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            title: { type: 'STRING' },
+            member_name: { type: 'STRING', description: 'Optional family member name; omit for Household.' },
+            due_date: { type: 'STRING', description: 'Optional YYYY-MM-DD date.' },
+          },
+          required: ['title'],
+        },
+      },
+      {
+        name: 'add_calendar_event',
+        description: 'Schedule an event on the Family Calendar.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            title: { type: 'STRING' },
+            date: { type: 'STRING', description: 'YYYY-MM-DD date.' },
+            start_time: { type: 'STRING', description: '24-hour HH:MM time (omit for all-day).' },
+            end_time: { type: 'STRING', description: '24-hour HH:MM time.' },
+            all_day: { type: 'BOOLEAN' },
+            member_name: { type: 'STRING' },
+            location: { type: 'STRING' },
+          },
+          required: ['title', 'date'],
+        },
+      },
+      {
+        name: 'set_dinner_meal',
+        description: 'Set dinner for a specific date on the Weekly Meal Plan.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            date: { type: 'STRING', description: 'YYYY-MM-DD date.' },
+            meal_name: { type: 'STRING' },
+            notes: { type: 'STRING' },
+          },
+          required: ['date', 'meal_name'],
+        },
+      },
+      {
+        name: 'set_timer',
+        description: 'Start a kitchen countdown timer for a number of minutes and/or seconds.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            label: { type: 'STRING', description: 'Short label like Pizza, Pasta, Oven, or Laundry.' },
+            minutes: { type: 'NUMBER', description: 'Number of minutes.' },
+            seconds: { type: 'NUMBER', description: 'Optional extra seconds.' },
+          },
+          required: ['label'],
+        },
+      },
+      {
+        name: 'set_reminder',
+        description: 'Set a short-term timed reminder either in X minutes or at a specific 24-hour time today (HH:MM).',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            label: { type: 'STRING', description: 'What to remind the family about.' },
+            in_minutes: { type: 'NUMBER', description: 'Minutes from now (e.g. 20 for "in 20 minutes").' },
+            time_of_day: { type: 'STRING', description: 'Optional 24-hour HH:MM time (e.g. "16:30" for 4:30 PM).' },
+          },
+          required: ['label'],
+        },
+      },
+      {
+        name: 'add_bulletin_note',
+        description: 'Pin a family note or reminder to the Home Bulletin Board.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            title: { type: 'STRING' },
+            body: { type: 'STRING' },
+          },
+          required: ['body'],
+        },
+      },
+    ],
+  },
+];
+
+// Built-in plain-English fallback so basic voice/text commands work even before Gemini API key is added
+async function localFallback(prompt: string): Promise<AssistantResponse> {
+  const cleanedPrompt = prompt
+    .trim()
+    .replace(/[.!?]+$/, '')
+    .replace(/\s+(?:please|thanks|thank you)$/i, '')
+    .trim();
+  const lower = cleanedPrompt.toLowerCase();
+  const actions: AssistantActionResult[] = [];
+
+  const storePattern =
+    /(?:hy\s*-?\s*vee'?s?|hy\s*-?\s*v'?s?|high\s*-?\s*vee'?s?|high\s*-?\s*v'?s?|hi\s*-?\s*vee'?s?|hi\s*-?\s*v'?s?|ivy'?s?|target'?s?|menards?'?s?|minards?'?s?|amazon'?s?|grocery|groceries|shopping)/i;
+
+  const parseItems = (raw: string) =>
+    raw
+      .replace(/\s+(?:to|on|onto|at|from|for)\s+(?:the\s+|my\s+|our\s+|a\s+)?.*?(?:list|store)$/i, '')
+      .split(/,|\band\b/i)
+      .map((s) => s.replace(/^(?:some|a|an)\s+/i, '').trim())
+      .filter(Boolean);
+
+  // 1. Shopping command with explicit store:
+  // Handles: "add milk and eggs to the Hy-Vee shopping list", "add milk to the Hy-Vee list",
+  // "put paper towels on our Target list", "we need mulch from Menards", "buy batteries on Amazon"
+  const shopWithStore = cleanedPrompt.match(
+    new RegExp(
+      `^(?:please\\s+|can you\\s+|could you\\s+|hey\\s+)?(?:add|put|buy|we need|i need|need|get)\\s+(.+?)\\s+(?:to|on|onto|at|from|for)\\s+(?:the\\s+|my\\s+|our\\s+|a\\s+)?(${storePattern.source})(?:\\s+(?:shopping|grocery|store))?(?:\\s+list)?$`,
+      'i'
+    )
+  );
+
+  if (shopWithStore) {
+    const rawItems = parseItems(shopWithStore[1]);
+    const store = normalizeStoreQuery(shopWithStore[2]);
+    if (rawItems.length > 0) {
+      const { action } = await executeToolCall('add_shopping_items', {
+        store,
+        items: rawItems.map((name) => ({ name, category: guessGroceryCategory(name) })),
+      });
+      if (action) actions.push(action);
+      return {
+        reply: `Got it! ${action?.summary || 'Added!'}.`,
+        actions,
+        usedGemini: false,
+      };
+    }
+  }
+
+  // 2. Store-first phrasing: "on Hy-Vee add milk and bread" / "Hy-Vee list: milk and eggs"
+  const storeFirst = cleanedPrompt.match(
+    new RegExp(
+      `^(?:on|to|for)?\\s*(?:the\\s+|my\\s+|our\\s+)?(${storePattern.source})(?:\\s+(?:shopping|grocery|store))?(?:\\s+list)?\\s*(?:add|put|:)\\s+(.+)$`,
+      'i'
+    )
+  );
+  if (storeFirst) {
+    const rawItems = parseItems(storeFirst[2]);
+    const store = normalizeStoreQuery(storeFirst[1]);
+    if (rawItems.length > 0) {
+      const { action } = await executeToolCall('add_shopping_items', {
+        store,
+        items: rawItems.map((name) => ({ name, category: guessGroceryCategory(name) })),
+      });
+      if (action) actions.push(action);
+      return {
+        reply: `Got it! ${action?.summary || 'Added!'}.`,
+        actions,
+        usedGemini: false,
+      };
+    }
+  }
+
+  // 3. To-do command: "remind me to..." or "add to-do..."
+  const todoMatch = cleanedPrompt.match(
+    /^(?:please\s+)?(?:remind (?:me|us) to|add (?:a )?to-?do:?|add (?:a )?task:?)\s+(.+)/i
+  );
+  if (todoMatch) {
+    const { action } = await executeToolCall('add_todo', { title: todoMatch[1].trim() });
+    if (action) actions.push(action);
+    return {
+      reply: `Done! ${action?.summary || 'Added!'}.`,
+      actions,
+      usedGemini: false,
+    };
+  }
+
+  // 4. Note command: "add a note ..."
+  const noteMatch = cleanedPrompt.match(/^(?:please\s+)?(?:add (?:a )?note:?|pin (?:a )?note:?)\s+(.+)/i);
+  if (noteMatch) {
+    const { action } = await executeToolCall('add_bulletin_note', { title: 'Family Note', body: noteMatch[1].trim() });
+    if (action) actions.push(action);
+    return {
+      reply: `Pinned! ${action?.summary || 'Pinned!'}.`,
+      actions,
+      usedGemini: false,
+    };
+  }
+
+  // 5. Simple "add <items>" with no store named -> default to Hy-Vee (stripping any trailing "to the ... list")
+  const simpleAdd = cleanedPrompt.match(/^(?:please\s+|can you\s+)?(?:add|we need|i need|buy)\s+(.+)$/i);
+  if (simpleAdd && !/\b(event|meeting|appointment|calendar|dinner|note|task|to-?do)\b/i.test(simpleAdd[1])) {
+    const rawItems = parseItems(simpleAdd[1]);
+    if (rawItems.length > 0) {
+      const { action } = await executeToolCall('add_shopping_items', {
+        store: 'Hy-Vee',
+        items: rawItems.map((name) => ({ name, category: guessGroceryCategory(name) })),
+      });
+      if (action) actions.push(action);
+      return {
+        reply: `Got it! ${action?.summary || 'Added!'}.`,
+        actions,
+        usedGemini: false,
+      };
+    }
+  }
+
+  if (lower.includes('dinner')) {
+    const today = getTodayIso();
+    const meal = db.prepare('SELECT meal_name FROM meal_plan WHERE date = ?').get(today) as
+      | { meal_name: string }
+      | undefined;
+    return {
+      reply: meal ? `Tonight’s dinner is ${meal.meal_name}!` : 'Nothing is planned for dinner tonight yet.',
+      actions: [],
+      usedGemini: false,
+    };
+  }
+
+  return {
+    reply:
+      'I didn’t catch a store or action in that phrase. Try "Add milk and eggs to the Hy-Vee list" or "Remind me to call the dentist" — or add a free Google Gemini API key in Settings for full conversational understanding!',
+    actions: [],
+    usedGemini: false,
+  };
+}
+
+async function callGeminiWithFallback(
+  apiKey: string,
+  primaryModel: string,
+  body: Record<string, unknown>
+): Promise<{
+  candidates?: {
+    content?: {
+      parts?: {
+        text?: string;
+        functionCall?: { name: string; args?: Record<string, unknown> };
+      }[];
+    };
+  }[];
+}> {
+  const candidates = Array.from(
+    new Set([
+      primaryModel,
+      'gemini-flash-lite-latest',
+      'gemini-3.5-flash-lite',
+      'gemini-3.8-flash',
+      'gemini-flash-latest',
+    ])
+  );
+
+  let lastErr = 'Gemini is temporarily busy.';
+
+  for (const model of candidates) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(7000),
+      });
+      if (res.ok) {
+        return (await res.json()) as {
+          candidates?: {
+            content?: {
+              parts?: {
+                text?: string;
+                functionCall?: { name: string; args?: Record<string, unknown> };
+              }[];
+            };
+          }[];
+        };
+      }
+      const errText = await res.text();
+      lastErr = `Gemini API error (${res.status}): ${errText.slice(0, 200)}`;
+      if (res.status === 404 || res.status === 429 || res.status === 503) {
+        continue;
+      }
+      throw new Error(lastErr);
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : 'Request timed out';
+      // Timeout or transient network error -> immediately try next fast model
+      if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+        continue;
+      }
+      if (lastErr.includes('Gemini API error (400)') || lastErr.includes('Gemini API error (401)') || lastErr.includes('Gemini API error (403)')) {
+        throw err;
+      }
+    }
+  }
+
+  throw new Error(lastErr);
+}
+
+async function runGeminiConversation(
+  apiKey: string,
+  model: string,
+  systemInstruction: string,
+  userParts: Record<string, unknown>[]
+): Promise<AssistantResponse> {
+  const contents: Record<string, unknown>[] = [{ role: 'user', parts: userParts }];
+  const actions: AssistantActionResult[] = [];
+
+  for (let turn = 0; turn < 2; turn++) {
+    const body = {
+      system_instruction: { parts: [{ text: systemInstruction }] },
+      contents,
+      tools: GEMINI_TOOLS,
+    };
+
+    const json = await callGeminiWithFallback(apiKey, model, body);
+    const modelContent = json.candidates?.[0]?.content;
+    const parts = modelContent?.parts || [];
+    const functionCalls = parts.filter((p) => p.functionCall?.name);
+    const texts = parts.filter((p) => p.text).map((p) => p.text!);
+
+    if (functionCalls.length === 0) {
+      return {
+        reply:
+          texts.join(' ').trim() ||
+          (actions.length > 0 ? `All set! ${actions.map((a) => a.summary).join('. ')}.` : 'Done!'),
+        actions,
+        usedGemini: true,
+      };
+    }
+
+    const functionResponses: Record<string, unknown>[] = [];
+    let needsFollowup = false;
+
+    for (const fc of functionCalls) {
+      const name = fc.functionCall!.name;
+      const args = fc.functionCall!.args || {};
+      const { action, toolOutput } = await executeToolCall(name, args);
+      if (action) actions.push(action);
+      if (name === 'web_search') needsFollowup = true;
+      functionResponses.push({
+        functionResponse: {
+          name,
+          response: toolOutput,
+        },
+      });
+    }
+
+    // If Gemini only executed local hub actions (shopping/todo/etc.), return immediately for max speed!
+    if (!needsFollowup) {
+      const reply =
+        texts.join(' ').trim() ||
+        (actions.length > 0 ? `All set! ${actions.map((a) => a.summary).join('. ')}.` : 'Done!');
+      return { reply, actions, usedGemini: true };
+    }
+
+    // Feed live web search results back to Gemini so it can answer the user's question!
+    contents.push({ role: 'model', parts });
+    contents.push({ role: 'user', parts: functionResponses });
+  }
+
+  return {
+    reply: actions.length > 0 ? `All set! ${actions.map((a) => a.summary).join('. ')}.` : 'Done!',
+    actions,
+    usedGemini: true,
+  };
+}
+
+export async function processAssistantMessage(prompt: string): Promise<AssistantResponse> {
+  const apiKey = getSetting('gemini_api_key', '').trim();
+  const model = getSetting('gemini_model', 'gemini-flash-lite-latest').trim() || 'gemini-flash-lite-latest';
+
+  if (!apiKey) {
+    return localFallback(prompt);
+  }
+
+  const systemInstruction = `You are the warm, cheerful, family-friendly voice assistant inside "${getSetting('hub_name', 'Our Family Hub')}".
+Keep replies concise, friendly, and easy to hear read aloud in a kitchen (1-3 short sentences).
+When the user asks about live sports, rankings, scores, current news, recent events, or anything needing up-to-date internet info, ALWAYS call the web_search tool first! Never say you don't have internet access.
+When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, or pin a note, ALWAYS call the matching tool function immediately.
+Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Amazon, or another store.
+Use the live family context below to answer questions about today's schedule, dinner, or Disney trips accurately.
+
+LIVE FAMILY CONTEXT:
+${buildHubContext()}`;
+
+  try {
+    return await runGeminiConversation(apiKey, model, systemInstruction, [{ text: prompt }]);
+  } catch (err) {
+    const fallback = await localFallback(prompt);
+    if (fallback.actions.length > 0) {
+      return fallback;
+    }
+    throw err;
+  }
+}
+
+export async function processAssistantAudio(
+  audioBase64: string,
+  mimeType = 'audio/wav'
+): Promise<AssistantResponse> {
+  const apiKey = getSetting('gemini_api_key', '').trim();
+  const model = getSetting('gemini_model', 'gemini-flash-lite-latest').trim() || 'gemini-flash-lite-latest';
+
+  if (!apiKey) {
+    return {
+      reply:
+        'Please paste your free Google Gemini API key in Settings so I can understand hands-free voice audio!',
+      actions: [],
+      usedGemini: false,
+    };
+  }
+
+  const systemInstruction = `You are the warm, cheerful, family-friendly voice assistant inside "${getSetting('hub_name', 'Our Family Hub')}".
+Listen carefully to the user's spoken audio.
+Keep replies concise, friendly, and easy to hear read aloud in a kitchen (1-2 short sentences).
+When the user asks about live sports, rankings, scores, current news, or up-to-date info, ALWAYS call the web_search tool first!
+When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, or pin a note, ALWAYS call the matching tool function immediately.
+Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Amazon, or another store.
+Use the live family context below to answer questions accurately.
+
+LIVE FAMILY CONTEXT:
+${buildHubContext()}`;
+
+  return runGeminiConversation(apiKey, model, systemInstruction, [
+    { inline_data: { mime_type: mimeType, data: audioBase64 } },
+    {
+      text: 'Listen to this spoken family request, execute any needed tools (web_search, shopping list, calendar, to-dos, meals, bulletin), and respond concisely.',
+    },
+  ]);
+}

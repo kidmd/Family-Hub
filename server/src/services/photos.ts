@@ -1,0 +1,570 @@
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import sharp from 'sharp';
+import { getSetting, setSetting } from '../db/database.js';
+
+const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+
+export interface OnThisDayPhoto {
+  id: string;
+  name: string;
+  year: number | null;
+  label: string;
+  fullPath?: string;
+}
+
+export interface OnThisDayResult {
+  configured: boolean;
+  accessible: boolean;
+  scanning: boolean;
+  mode: 'exact_day' | 'this_week' | 'this_month' | 'archive';
+  photos: OnThisDayPhoto[];
+}
+
+interface PhotoEntry {
+  id: string;
+  name: string;
+  relativePath: string;
+  fullPath: string;
+  year?: number | null;
+  month?: number | null;
+  day?: number | null;
+  label?: string;
+}
+
+let cachedList: { root: string; photos: { id: string; name: string }[]; scannedAt: number } | null = null;
+let cachedOnThisDay: {
+  root: string;
+  dateKey: string;
+  mode: 'exact_day' | 'this_week' | 'this_month' | 'archive';
+  photos: OnThisDayPhoto[];
+} | null = null;
+let scanningOnThisDay = false;
+
+const MONTH_NAMES = [
+  '',
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+];
+const MONTH_SHORT = ['', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+function folderMatchesMonth(dirName: string, targetMonth: number): boolean {
+  const lower = dirName.toLowerCase().trim();
+  const mm = String(targetMonth).padStart(2, '0');
+  const m = String(targetMonth);
+  const full = MONTH_NAMES[targetMonth];
+  const short = MONTH_SHORT[targetMonth];
+
+  if (lower === mm || lower === m) return true;
+  if (lower.includes(full)) return true;
+  if (new RegExp(`(^|[^a-z])${short}([^a-z]|$)`).test(lower)) return true;
+  if (new RegExp(`(^|[-_\\s])${mm}([-_\\s]|$)`).test(lower)) return true;
+  return false;
+}
+
+function shuffle<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Compute a 64-bit perceptual difference hash (dHash) by shrinking the photo to 9x8 grayscale
+ * and comparing each pixel against its right neighbor.
+ */
+async function computeDHash(filePath: string): Promise<bigint | null> {
+  try {
+    const raw = await sharp(filePath, { failOn: 'none' })
+      .rotate()
+      .resize(9, 8, { fit: 'fill' })
+      .grayscale()
+      .raw()
+      .toBuffer();
+
+    if (raw.length < 72) return null;
+    let hash = 0n;
+    let bit = 0n;
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const left = raw[y * 9 + x];
+        const right = raw[y * 9 + x + 1];
+        if (left > right) {
+          hash |= 1n << bit;
+        }
+        bit++;
+      }
+    }
+    return hash;
+  } catch {
+    return null;
+  }
+}
+
+function hammingDistance(a: bigint, b: bigint): number {
+  let xor = a ^ b;
+  let count = 0;
+  while (xor > 0n) {
+    xor &= xor - 1n;
+    count++;
+  }
+  return count;
+}
+
+/**
+ * Visually deduplicate photos using 64-bit perceptual dHash (drops bursts & timelapses
+ * with Hamming distance <= 10, while keeping totally different shots taken seconds apart),
+ * then interleave round-robin across years so every year gets fair representation.
+ */
+async function selectVisuallyDistinctByYear(
+  photos: OnThisDayPhoto[],
+  maxPerYear = 10,
+  maxTotal = 60
+): Promise<OnThisDayPhoto[]> {
+  const SIMILARITY_THRESHOLD = 10; // <= 10/64 bits different = burst or same-frame timelapse
+
+  const byYear = new Map<string, OnThisDayPhoto[]>();
+  for (const p of photos) {
+    const key = String(p.year ?? 'unknown');
+    if (!byYear.has(key)) byYear.set(key, []);
+    byYear.get(key)!.push(p);
+  }
+
+  // Shuffle each year and take up to 28 candidates to hash (fast over SMB!)
+  const yearGroups = shuffle(Array.from(byYear.values())).map((list) => shuffle(list).slice(0, 28));
+  const flatCandidates = yearGroups.flat();
+
+  // Compute perceptual hashes in parallel (6 concurrent sharp decodes)
+  const hashMap = new Map<string, bigint | null>();
+  await mapWithConcurrency(flatCandidates, 6, async (p) => {
+    if (!p.fullPath) {
+      hashMap.set(p.id, null);
+      return;
+    }
+    hashMap.set(p.id, await computeDHash(p.fullPath));
+  });
+
+  // For each year, keep only visually distinct photos (random order already applied!)
+  const distinctBuckets: OnThisDayPhoto[][] = [];
+  for (const group of yearGroups) {
+    const kept: OnThisDayPhoto[] = [];
+    const keptHashes: bigint[] = [];
+
+    for (const p of group) {
+      if (kept.length >= maxPerYear) break;
+      const h = hashMap.get(p.id) ?? null;
+      if (h !== null && keptHashes.some((existing) => hammingDistance(existing, h) <= SIMILARITY_THRESHOLD)) {
+        continue; // Visually too similar (burst shot or timelapse frame)
+      }
+      if (h !== null) keptHashes.push(h);
+      kept.push({ id: p.id, name: p.name, year: p.year, label: p.label });
+    }
+
+    if (kept.length > 0) distinctBuckets.push(kept);
+  }
+
+  // Round-robin interleave across years
+  const out: OnThisDayPhoto[] = [];
+  let round = 0;
+  while (out.length < maxTotal) {
+    let addedInRound = false;
+    for (const bucket of distinctBuckets) {
+      if (round < bucket.length && out.length < maxTotal) {
+        out.push(bucket[round]);
+        addedInRound = true;
+      }
+    }
+    if (!addedInRound) break;
+    round++;
+  }
+  return out;
+}
+
+function parseFilenameOrPathDate(relativePath: string): { year: number; month: number; day: number } | null {
+  const base = path.basename(relativePath);
+  const m1 = base.match(/(19\d{2}|20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])/);
+  if (m1) return { year: Number(m1[1]), month: Number(m1[2]), day: Number(m1[3]) };
+
+  const m2 = relativePath.match(/(19\d{2}|20\d{2})[-_.\\/](0[1-9]|1[0-2])[-_.\\/](0[1-9]|[12]\d|3[01])/);
+  if (m2) return { year: Number(m2[1]), month: Number(m2[2]), day: Number(m2[3]) };
+
+  return null;
+}
+
+async function walkPhotosAsync(
+  rootDir: string,
+  currentDir: string,
+  out: PhotoEntry[],
+  limit: number,
+  maxDepth = 3,
+  depth = 0
+) {
+  if (out.length >= limit || depth > maxDepth) return;
+  let entries: fs.Dirent[];
+  try {
+    entries = await fsp.readdir(currentDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+
+  for (const entry of entries) {
+    if (out.length >= limit) return;
+    if (entry.name.startsWith('.') || entry.name.startsWith('#') || entry.name === '@eaDir' || entry.name === 'Thumbs.db') {
+      continue;
+    }
+    const fullPath = path.join(currentDir, entry.name);
+    if (entry.isFile()) {
+      const ext = path.extname(entry.name).toLowerCase();
+      if (ALLOWED_EXTENSIONS.has(ext)) {
+        const relativePath = path.relative(rootDir, fullPath);
+        out.push({
+          id: Buffer.from(relativePath).toString('base64url'),
+          name: entry.name,
+          relativePath,
+          fullPath,
+        });
+      }
+    } else if (entry.isDirectory() && depth < maxDepth) {
+      await walkPhotosAsync(rootDir, fullPath, out, limit, maxDepth, depth + 1);
+    }
+  }
+}
+
+async function mapWithConcurrency<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let idx = 0;
+  async function worker() {
+    while (idx < items.length) {
+      const i = idx++;
+      results[i] = await fn(items[i]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+  return results;
+}
+
+function getTodayDateKey(): { dateKey: string; targetMonth: number; targetDay: number } {
+  const now = new Date();
+  const targetMonth = now.getMonth() + 1;
+  const targetDay = now.getDate();
+  return {
+    dateKey: `${now.getFullYear()}-${targetMonth}-${targetDay}`,
+    targetMonth,
+    targetDay,
+  };
+}
+
+function loadDiskCache(folder: string, dateKey: string) {
+  const raw = getSetting('on_this_day_cache', '');
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as {
+      root: string;
+      dateKey: string;
+      mode: 'exact_day' | 'this_week' | 'this_month' | 'archive';
+      photos: OnThisDayPhoto[];
+    };
+    if (parsed.root === folder && parsed.dateKey === dateKey && Array.isArray(parsed.photos)) {
+      return parsed;
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+  return null;
+}
+
+export async function runOnThisDayScan(forceRefresh = false): Promise<OnThisDayResult> {
+  const folder = getSetting('nas_photo_path', '').trim();
+  if (!folder) return { configured: false, accessible: false, scanning: false, mode: 'archive', photos: [] };
+
+  const { dateKey, targetMonth, targetDay } = getTodayDateKey();
+
+  if (!forceRefresh) {
+    if (cachedOnThisDay && cachedOnThisDay.root === folder && cachedOnThisDay.dateKey === dateKey) {
+      return {
+        configured: true,
+        accessible: true,
+        scanning: false,
+        mode: cachedOnThisDay.mode,
+        photos: cachedOnThisDay.photos,
+      };
+    }
+    const disk = loadDiskCache(folder, dateKey);
+    if (disk) {
+      cachedOnThisDay = disk;
+      return {
+        configured: true,
+        accessible: true,
+        scanning: false,
+        mode: disk.mode,
+        photos: disk.photos,
+      };
+    }
+  }
+
+  if (scanningOnThisDay) {
+    return {
+      configured: true,
+      accessible: true,
+      scanning: true,
+      mode: cachedOnThisDay?.mode || 'archive',
+      photos: cachedOnThisDay?.photos || [],
+    };
+  }
+
+  scanningOnThisDay = true;
+  try {
+    let topEntries: fs.Dirent[];
+    try {
+      topEntries = await fsp.readdir(folder, { withFileTypes: true });
+    } catch {
+      return { configured: true, accessible: false, scanning: false, mode: 'archive', photos: [] };
+    }
+
+    const yearDirs = topEntries.filter((e) => e.isDirectory() && /^(19\d{2}|20\d{2})$/.test(e.name));
+    const candidates: { entry: PhotoEntry; folderYear: number | null }[] = [];
+
+    if (yearDirs.length > 0) {
+      // Scan matching month folders across all years in parallel!
+      await mapWithConcurrency(yearDirs, 8, async (yd) => {
+        const yNum = Number(yd.name);
+        const yearPath = path.join(folder, yd.name);
+        let subEntries: fs.Dirent[] = [];
+        try {
+          subEntries = await fsp.readdir(yearPath, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        const monthDirs = subEntries.filter((s) => s.isDirectory() && folderMatchesMonth(s.name, targetMonth));
+        for (const md of monthDirs) {
+          const found: PhotoEntry[] = [];
+          await walkPhotosAsync(folder, path.join(yearPath, md.name), found, 180, 2);
+          for (const f of found) candidates.push({ entry: f, folderYear: yNum });
+        }
+      });
+    } else {
+      const found: PhotoEntry[] = [];
+      await walkPhotosAsync(folder, folder, found, 160, 2);
+      for (const f of found) candidates.push({ entry: f, folderYear: null });
+    }
+
+    // Parallel fast date extraction (24 concurrent stat calls over SMB!)
+    const dated = await mapWithConcurrency(candidates, 24, async ({ entry, folderYear }) => {
+      const fromPath = parseFilenameOrPathDate(entry.relativePath);
+      if (fromPath) {
+        return { entry, dt: fromPath };
+      }
+      try {
+        const st = await fsp.stat(entry.fullPath);
+        const d = st.mtime;
+        return {
+          entry,
+          dt: { year: folderYear || d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() },
+        };
+      } catch {
+        return { entry, dt: null };
+      }
+    });
+
+    const exactDay: OnThisDayPhoto[] = [];
+    const thisWeek: OnThisDayPhoto[] = [];
+    const thisMonth: OnThisDayPhoto[] = [];
+
+    for (const { entry, dt } of dated) {
+      if (!dt) continue;
+      if (dt.month === targetMonth && dt.day === targetDay) {
+        exactDay.push({ id: entry.id, name: entry.name, year: dt.year, label: `On This Day in ${dt.year}`, fullPath: entry.fullPath });
+      } else if (dt.month === targetMonth && Math.abs(dt.day - targetDay) <= 3) {
+        const monLabel = MONTH_SHORT[dt.month].toUpperCase();
+        thisWeek.push({
+          id: entry.id,
+          name: entry.name,
+          year: dt.year,
+          label: `This Week in ${dt.year} · ${monLabel} ${dt.day}`,
+          fullPath: entry.fullPath,
+        });
+      } else if (dt.month === targetMonth) {
+        const monName = MONTH_NAMES[dt.month];
+        const capMon = monName.charAt(0).toUpperCase() + monName.slice(1);
+        thisMonth.push({ id: entry.id, name: entry.name, year: dt.year, label: `${capMon} ${dt.year}`, fullPath: entry.fullPath });
+      }
+    }
+
+    let mode: 'exact_day' | 'this_week' | 'this_month' | 'archive' = 'exact_day';
+    let chosen: OnThisDayPhoto[];
+
+    if (exactDay.length > 0) {
+      mode = 'exact_day';
+      // Start with visually distinct exact-day photos across all years
+      chosen = await selectVisuallyDistinctByYear(exactDay, 15, 60);
+
+      // Top up to 60 photos with visually distinct This Week (±3 days) and then This Month photos
+      if (chosen.length < 60 && thisWeek.length > 0) {
+        const chosenIds = new Set(chosen.map((p) => p.id));
+        const extraWeek = await selectVisuallyDistinctByYear(
+          thisWeek.filter((p) => !chosenIds.has(p.id)),
+          10,
+          60 - chosen.length
+        );
+        chosen = [...chosen, ...extraWeek];
+      }
+      if (chosen.length < 60 && thisMonth.length > 0) {
+        const chosenIds = new Set(chosen.map((p) => p.id));
+        const extraMonth = await selectVisuallyDistinctByYear(
+          thisMonth.filter((p) => !chosenIds.has(p.id)),
+          8,
+          60 - chosen.length
+        );
+        chosen = [...chosen, ...extraMonth];
+      }
+      chosen = shuffle(chosen).slice(0, 60);
+    } else if (thisWeek.length > 0) {
+      mode = 'this_week';
+      chosen = await selectVisuallyDistinctByYear(thisWeek, 12, 60);
+      if (chosen.length < 60 && thisMonth.length > 0) {
+        const chosenIds = new Set(chosen.map((p) => p.id));
+        const extraMonth = await selectVisuallyDistinctByYear(
+          thisMonth.filter((p) => !chosenIds.has(p.id)),
+          10,
+          60 - chosen.length
+        );
+        chosen = shuffle([...chosen, ...extraMonth]).slice(0, 60);
+      }
+    } else if (thisMonth.length > 0) {
+      mode = 'this_month';
+      chosen = await selectVisuallyDistinctByYear(thisMonth, 12, 60);
+    } else {
+      mode = 'archive';
+      const fallbackPool: OnThisDayPhoto[] = candidates.map(({ entry, folderYear }) => ({
+        id: entry.id,
+        name: entry.name,
+        year: folderYear,
+        label: folderYear ? `From the ${folderYear} Archives` : 'From the Family Archives',
+        fullPath: entry.fullPath,
+      }));
+      chosen = await selectVisuallyDistinctByYear(fallbackPool, 12, 60);
+    }
+
+    cachedOnThisDay = { root: folder, dateKey, mode, photos: chosen };
+    setSetting('on_this_day_cache', JSON.stringify(cachedOnThisDay));
+
+    return { configured: true, accessible: true, scanning: false, mode, photos: chosen };
+  } finally {
+    scanningOnThisDay = false;
+  }
+}
+
+export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
+  const folder = getSetting('nas_photo_path', '').trim();
+  if (!folder) return { configured: false, accessible: false, scanning: false, mode: 'archive', photos: [] };
+
+  const { dateKey } = getTodayDateKey();
+
+  if (!forceRefresh) {
+    if (cachedOnThisDay && cachedOnThisDay.root === folder && cachedOnThisDay.dateKey === dateKey) {
+      return {
+        configured: true,
+        accessible: true,
+        scanning: false,
+        mode: cachedOnThisDay.mode,
+        photos: cachedOnThisDay.photos,
+      };
+    }
+    const disk = loadDiskCache(folder, dateKey);
+    if (disk) {
+      cachedOnThisDay = disk;
+      return {
+        configured: true,
+        accessible: true,
+        scanning: false,
+        mode: disk.mode,
+        photos: disk.photos,
+      };
+    }
+  }
+
+  // Kick off async background scan without blocking HTTP!
+  if (!scanningOnThisDay) {
+    runOnThisDayScan(forceRefresh).catch((err) => console.error('On-this-day scan failed:', err));
+  }
+
+  return {
+    configured: true,
+    accessible: true,
+    scanning: true,
+    mode: cachedOnThisDay?.mode || 'archive',
+    photos: cachedOnThisDay?.photos || [],
+  };
+}
+
+export async function listNasPhotosAsync(forceRefresh = false): Promise<{
+  configured: boolean;
+  path: string;
+  accessible: boolean;
+  error?: string;
+  photos: { id: string; name: string }[];
+}> {
+  const folder = getSetting('nas_photo_path', '').trim();
+  if (!folder) return { configured: false, path: '', accessible: false, photos: [] };
+
+  if (!forceRefresh && cachedList && cachedList.root === folder && Date.now() - cachedList.scannedAt < 30 * 60 * 1000) {
+    return { configured: true, path: folder, accessible: true, photos: cachedList.photos };
+  }
+
+  let topEntries: fs.Dirent[];
+  try {
+    topEntries = await fsp.readdir(folder, { withFileTypes: true });
+  } catch {
+    return {
+      configured: true,
+      path: folder,
+      accessible: false,
+      error: `Folder not found or unreachable: ${folder}`,
+      photos: [],
+    };
+  }
+
+  const found: PhotoEntry[] = [];
+  const yearDirs = topEntries.filter((e) => e.isDirectory() && /^(19\d{2}|20\d{2})$/.test(e.name));
+  if (yearDirs.length > 0) {
+    await mapWithConcurrency(shuffle(yearDirs).slice(0, 8), 4, async (yd) => {
+      const sample: PhotoEntry[] = [];
+      await walkPhotosAsync(folder, path.join(folder, yd.name), sample, 20, 2);
+      found.push(...sample);
+    });
+  } else {
+    await walkPhotosAsync(folder, folder, found, 120, 2);
+  }
+
+  const photos = shuffle(found).map((p) => ({ id: p.id, name: p.name }));
+  cachedList = { root: folder, photos, scannedAt: Date.now() };
+  return { configured: true, path: folder, accessible: true, photos };
+}
+
+export function resolveNasPhotoPath(id: string): string | null {
+  const folder = getSetting('nas_photo_path', '').trim();
+  if (!folder) return null;
+  try {
+    const rel = Buffer.from(id, 'base64url').toString('utf8');
+    const resolvedRoot = path.resolve(folder);
+    const resolvedFile = path.resolve(resolvedRoot, rel);
+    if (!resolvedFile.startsWith(resolvedRoot)) return null;
+    if (!fs.existsSync(resolvedFile)) return null;
+    return resolvedFile;
+  } catch {
+    return null;
+  }
+}
