@@ -344,7 +344,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                     </div>
                     <img
                       key={currentPhoto.id}
-                      src={`/api/photos/image/${currentPhoto.id}`}
+                      src={currentPhoto.id.startsWith('data:') ? currentPhoto.id : `/api/photos/image/${currentPhoto.id}`}
                       alt={currentPhoto.name}
                       className="newspaper-photo"
                     />
@@ -809,7 +809,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
       {currentPhoto ? (
         <img
           key={currentPhoto.id}
-          src={`/api/photos/image/${currentPhoto.id}`}
+          src={currentPhoto.id.startsWith('data:') ? currentPhoto.id : `/api/photos/image/${currentPhoto.id}`}
           alt={currentPhoto.name}
           className="screensaver-img"
         />

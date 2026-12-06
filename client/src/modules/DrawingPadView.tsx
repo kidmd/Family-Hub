@@ -133,7 +133,7 @@ export const DrawingPadView: React.FC<Props> = ({ doodles, onRefresh }) => {
       initWhiteCanvas();
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     };
-    img.src = `/doodles/${d.filename}?t=${Date.now()}`;
+    img.src = d.filename.startsWith('data:') ? d.filename : `/doodles/${d.filename}?t=${Date.now()}`;
     setEditingDoodleId(d.id);
     setTitle(d.title);
     setAuthor(d.author || '');
@@ -309,7 +309,7 @@ export const DrawingPadView: React.FC<Props> = ({ doodles, onRefresh }) => {
               }}
             >
               <img
-                src={`/doodles/${d.filename}`}
+                src={d.filename.startsWith('data:') ? d.filename : `/doodles/${d.filename}`}
                 alt={d.title}
                 onClick={() => loadDoodleForEdit(d)}
                 style={{ width: '100%', display: 'block', cursor: 'pointer' }}

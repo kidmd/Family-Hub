@@ -16,6 +16,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { api } from './api';
+import { isDemoMode } from './demoApi';
 import {
   BulletinNote,
   CalendarEvent,
@@ -240,32 +241,35 @@ export const App: React.FC = () => {
     const sportsTimer = setInterval(refreshSports, 10 * 60 * 1000);
     const puzzlesTimer = setInterval(refreshPuzzles, 5 * 60 * 1000);
 
-    // Live SSE stream for hands-free wake-word actions & screen wake
-    const es = new EventSource('/api/hub-events');
-    es.onmessage = (evt) => {
-      try {
-        const msg = JSON.parse(evt.data) as {
-          type: string;
-          reply?: string;
-          actions?: { summary: string }[];
-        };
-        if (msg.type === 'timer_update') {
-          api.get<TimerItem[]>('/api/timers').then(setTimers).catch(() => {});
-        } else if (msg.type === 'assistant_action') {
-          lastActivity.current = Date.now();
-          setOverlayMode((prev) => (prev === 'photos' || prev === 'newspaper' ? 'none' : prev));
-          refreshAll();
-          const summary =
-            msg.actions && msg.actions.length > 0
-              ? msg.actions.map((a) => a.summary).join(' · ')
-              : msg.reply || 'Updated!';
-          setLiveToast(`🎙️ ${summary}`);
-          setTimeout(() => setLiveToast(''), 5500);
+    // Live SSE stream for hands-free wake-word actions & screen wake (disabled in static Demo Mode)
+    let es: EventSource | null = null;
+    if (!isDemoMode()) {
+      es = new EventSource('/api/hub-events');
+      es.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data) as {
+            type: string;
+            reply?: string;
+            actions?: { summary: string }[];
+          };
+          if (msg.type === 'timer_update') {
+            api.get<TimerItem[]>('/api/timers').then(setTimers).catch(() => {});
+          } else if (msg.type === 'assistant_action') {
+            lastActivity.current = Date.now();
+            setOverlayMode((prev) => (prev === 'photos' || prev === 'newspaper' ? 'none' : prev));
+            refreshAll();
+            const summary =
+              msg.actions && msg.actions.length > 0
+                ? msg.actions.map((a) => a.summary).join(' · ')
+                : msg.reply || 'Updated!';
+            setLiveToast(`🎙️ ${summary}`);
+            setTimeout(() => setLiveToast(''), 5500);
+          }
+        } catch {
+          // ignore malformed SSE
         }
-      } catch {
-        // ignore malformed SSE
-      }
-    };
+      };
+    }
 
     return () => {
       clearInterval(dataTimer);
@@ -273,7 +277,7 @@ export const App: React.FC = () => {
       clearInterval(photoTimer);
       clearInterval(sportsTimer);
       clearInterval(puzzlesTimer);
-      es.close();
+      es?.close();
     };
   }, [refreshAll, refreshWeather, refreshPhotos, refreshSports, refreshPuzzles]);
 
@@ -436,10 +440,27 @@ export const App: React.FC = () => {
 
       {/* Top Bar */}
       <header className="top-bar">
-        <div className="top-brand">
+        <div className="top-brand" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <h1 className="hub-title">
             <span className="gold-sparkle">✦</span> {settings.hub_name || 'Our Family Hub'}
           </h1>
+          {isDemoMode() && (
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 800,
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                background: 'rgba(200, 149, 46, 0.2)',
+                border: '1px solid var(--gold)',
+                color: 'var(--text)',
+                padding: '3px 9px',
+                borderRadius: 999,
+              }}
+            >
+              ✨ Interactive Demo
+            </span>
+          )}
         </div>
 
         <div className="top-right">

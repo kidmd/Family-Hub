@@ -1,4 +1,20 @@
+import { handleDemoRequest, isDemoMode } from './demoApi';
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  if (isDemoMode()) {
+    const parsedBody =
+      typeof options?.body === 'string'
+        ? (() => {
+            try {
+              return JSON.parse(options.body);
+            } catch {
+              return undefined;
+            }
+          })()
+        : undefined;
+    return handleDemoRequest<T>(options?.method || 'GET', url, parsedBody);
+  }
+
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
     ...options,
