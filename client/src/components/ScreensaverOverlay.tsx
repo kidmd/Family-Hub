@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { DISNEY_QUOTES } from '../data/disneyQuotes';
 import { formatEventTitle, shouldHideEventLocation, sortEventsDadCallFirst } from '../utils/eventDisplay';
 import {
@@ -141,10 +141,27 @@ export const ScreensaverOverlay: React.FC<Props> = ({
     return () => clearInterval(t);
   }, []);
 
-  const activePhotoPool =
-    (mode === 'newspaper' || mode === 'photos') && onThisDay?.photos?.length
-      ? onThisDay.photos
-      : (photos?.photos || []).map((p) => ({ id: p.id, name: p.name, year: null, label: '' }));
+  const rawPhotoPool = useMemo(
+    () =>
+      (mode === 'newspaper' || mode === 'photos') && onThisDay?.photos?.length
+        ? onThisDay.photos
+        : (photos?.photos || []).map((p) => ({ id: p.id, name: p.name, year: null, label: '' })),
+    [mode, onThisDay?.photos, photos?.photos]
+  );
+
+  // Fresh random order every time the Gazette or Photo Frame opens
+  const activePhotoPool = useMemo(() => {
+    const copy = [...rawPhotoPool];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }, [rawPhotoPool, mode]);
+
+  useEffect(() => {
+    setPhotoIdx(0);
+  }, [activePhotoPool]);
 
   useEffect(() => {
     if (mode !== 'photos' && mode !== 'newspaper') return;
