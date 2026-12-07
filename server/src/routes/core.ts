@@ -3,7 +3,8 @@ import { db, getAllSettings, setSetting } from '../db/database.js';
 import { geocodeCity, getWeather } from '../services/weather.js';
 import { getOnThisDaySnapshot, listNasPhotosAsync, resolveNasPhotoPath, runOnThisDayScan } from '../services/photos.js';
 import { getCompanionQrInfo } from '../services/network.js';
-import { getSportsStatuses } from '../services/sports.js';
+import { getSportsStatuses, invalidateSportsCache } from '../services/sports.js';
+import { broadcastHubEvent } from '../services/hubEvents.js';
 
 export const coreRouter = Router();
 
@@ -130,4 +131,82 @@ coreRouter.get('/sports', async (req, res) => {
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : 'Sports unavailable' });
   }
+});
+
+// --- Reinsvold Hockey League (Bubble Hockey Live & Last 5 Games) ---
+function getBubbleHockeyPayload() {
+  const liveGame =
+    db
+      .prepare("SELECT * FROM bubble_hockey_games WHERE status = 'live' ORDER BY updated_at DESC, id DESC LIMIT 1")
+      .get() || null;
+  const recentGames = db
+    .prepare("SELECT * FROM bubble_hockey_games WHERE status = 'final' ORDER BY updated_at DESC, id DESC LIMIT 5")
+    .all();
+  return {
+    leagueName: 'Reinsvold Hockey League',
+    liveGame,
+    recentGames,
+  };
+}
+
+coreRouter.get('/sports/bubble-hockey', (_req, res) => {
+  res.json(getBubbleHockeyPayload());
+});
+
+coreRouter.post('/sports/bubble-hockey', (req, res) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  const homeTeam = String(body.homeTeam ?? body.home_team ?? '').trim();
+  const awayTeam = String(body.awayTeam ?? body.away_team ?? '').trim();
+  if (!homeTeam || !awayTeam) {
+    return res.status(400).json({ error: 'homeTeam and awayTeam are required' });
+  }
+  const homeScore = Math.max(0, Math.floor(Number(body.homeScore ?? body.home_score ?? 0) || 0));
+  const awayScore = Math.max(0, Math.floor(Number(body.awayScore ?? body.away_score ?? 0) || 0));
+  const status = String(body.status || 'final').toLowerCase() === 'live' ? 'live' : 'final';
+  const period = String(body.period || '').trim();
+  const clock = String(body.clock || '').trim();
+  const seriesSummary = String(body.series ?? body.seriesSummary ?? body.series_summary ?? '').trim();
+  const note = String(body.note || '').trim();
+  const rawKey = String(body.gameId ?? body.game_id ?? body.gameKey ?? '').trim();
+  const gameKey = rawKey || (status === 'live' ? 'current_live' : `game-${Date.now()}`);
+
+  if (status === 'final') {
+    // Clear any leftover live placeholder row once a game finishes
+    db.prepare("DELETE FROM bubble_hockey_games WHERE status = 'live' AND game_key != ?").run(gameKey);
+  }
+
+  db.prepare(
+    `INSERT INTO bubble_hockey_games
+      (game_key, home_team, away_team, home_score, away_score, status, period, clock, series_summary, note, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(game_key) DO UPDATE SET
+      home_team = excluded.home_team,
+      away_team = excluded.away_team,
+      home_score = excluded.home_score,
+      away_score = excluded.away_score,
+      status = excluded.status,
+      period = excluded.period,
+      clock = excluded.clock,
+      series_summary = excluded.series_summary,
+      note = excluded.note,
+      updated_at = datetime('now')`
+  ).run(gameKey, homeTeam, awayTeam, homeScore, awayScore, status, period, clock, seriesSummary, note);
+
+  // Keep database tidy (keep latest 50 final games; API returns top 5)
+  db.prepare(
+    `DELETE FROM bubble_hockey_games
+     WHERE status = 'final'
+       AND id NOT IN (SELECT id FROM bubble_hockey_games WHERE status = 'final' ORDER BY updated_at DESC, id DESC LIMIT 50)`
+  ).run();
+
+  invalidateSportsCache();
+  broadcastHubEvent({ type: 'sports_update' });
+  res.json({ ok: true, ...getBubbleHockeyPayload() });
+});
+
+coreRouter.delete('/sports/bubble-hockey', (_req, res) => {
+  db.prepare('DELETE FROM bubble_hockey_games').run();
+  invalidateSportsCache();
+  broadcastHubEvent({ type: 'sports_update' });
+  res.json({ ok: true, ...getBubbleHockeyPayload() });
 });

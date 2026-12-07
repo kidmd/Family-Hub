@@ -1,3 +1,5 @@
+import { db } from '../db/database.js';
+
 export interface SportsTeamStatus {
   id: string;
   name: string;
@@ -371,6 +373,77 @@ async function fetchNewsTeam(cfg: (typeof NEWS_TEAMS)[number]): Promise<SportsTe
   }
 }
 
+export function invalidateSportsCache() {
+  cachedSports = null;
+}
+
+function getBubbleHockeyTeamStatus(): SportsTeamStatus | null {
+  try {
+    const live = db
+      .prepare("SELECT * FROM bubble_hockey_games WHERE status = 'live' ORDER BY updated_at DESC, id DESC LIMIT 1")
+      .get() as
+      | {
+          home_team: string;
+          away_team: string;
+          home_score: number;
+          away_score: number;
+          period: string;
+          clock: string;
+          series_summary: string;
+        }
+      | undefined;
+
+    if (live) {
+      const timeInfo = [live.period, live.clock].filter(Boolean).join(' ');
+      const line = `${live.home_team} ${live.home_score} - ${live.away_team} ${live.away_score}${timeInfo ? ` (${timeInfo})` : ''}`;
+      return {
+        id: 'reinsvold-hockey-league',
+        name: 'Reinsvold Hockey League',
+        shortName: 'Reinsvold Hockey League',
+        sport: 'RHL',
+        icon: '🏒',
+        record: live.series_summary || 'RHL Bubble Hockey',
+        statusType: 'live',
+        liveLine: line,
+        matchup: line,
+        detail: live.series_summary || 'LIVE',
+      };
+    }
+
+    const latest = db
+      .prepare("SELECT * FROM bubble_hockey_games WHERE status = 'final' ORDER BY updated_at DESC, id DESC LIMIT 1")
+      .get() as
+      | {
+          home_team: string;
+          away_team: string;
+          home_score: number;
+          away_score: number;
+          series_summary: string;
+          note: string;
+          updated_at: string;
+        }
+      | undefined;
+
+    if (!latest) return null;
+    const scoreLine = `${latest.home_team} ${latest.home_score} - ${latest.away_team} ${latest.away_score}`;
+    return {
+      id: 'reinsvold-hockey-league',
+      name: 'Reinsvold Hockey League',
+      shortName: 'Reinsvold Hockey League',
+      sport: 'RHL',
+      icon: '🏒',
+      record: latest.series_summary || 'RHL',
+      statusType: 'recent',
+      lastScore: scoreLine,
+      lastDetail: latest.note || 'Final',
+      matchup: scoreLine,
+      detail: latest.series_summary || latest.note || 'Final',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function getSportsStatuses(force = false): Promise<SportsTeamStatus[]> {
   if (!force && cachedSports && Date.now() < cachedSports.expiresAt) {
     return cachedSports.data;
@@ -382,7 +455,10 @@ export async function getSportsStatuses(force = false): Promise<SportsTeamStatus
     Promise.all(NEWS_TEAMS.map(fetchNewsTeam)),
   ]);
 
-  const combined = [...espnResults, iowaWild, ...newsResults].filter((x): x is SportsTeamStatus => x !== null);
+  const rhl = getBubbleHockeyTeamStatus();
+  const combined = [...espnResults, iowaWild, ...newsResults, rhl].filter(
+    (x): x is SportsTeamStatus => x !== null
+  );
 
   // Sort: Live games first, then soonest upcoming games, then recent scores
   combined.sort((a, b) => {

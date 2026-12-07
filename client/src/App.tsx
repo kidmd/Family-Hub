@@ -18,6 +18,7 @@ import {
 import { api } from './api';
 import { isDemoMode } from './demoApi';
 import {
+  BubbleHockeyPayload,
   BulletinNote,
   CalendarEvent,
   Countdown,
@@ -123,6 +124,7 @@ export const App: React.FC = () => {
   const [onThisDay, setOnThisDay] = useState<OnThisDayPayload | null>(null);
   const [timers, setTimers] = useState<TimerItem[]>([]);
   const [sports, setSports] = useState<SportsTeamStatus[]>([]);
+  const [bubbleHockey, setBubbleHockey] = useState<BubbleHockeyPayload | null>(null);
   const [puzzles, setPuzzles] = useState<TodayPuzzlesPayload | null>(null);
 
   const [overlayMode, setOverlayMode] = useState<'none' | 'photos' | 'newspaper' | 'sleep'>('none');
@@ -213,8 +215,12 @@ export const App: React.FC = () => {
 
   const refreshSports = useCallback(async () => {
     try {
-      const sp = await api.get<SportsTeamStatus[]>('/api/sports');
+      const [sp, bh] = await Promise.all([
+        api.get<SportsTeamStatus[]>('/api/sports'),
+        api.get<BubbleHockeyPayload>('/api/sports/bubble-hockey'),
+      ]);
       setSports(sp);
+      setBubbleHockey(bh);
     } catch {
       // sports optional offline
     }
@@ -254,6 +260,8 @@ export const App: React.FC = () => {
           };
           if (msg.type === 'timer_update') {
             api.get<TimerItem[]>('/api/timers').then(setTimers).catch(() => {});
+          } else if (msg.type === 'sports_update') {
+            refreshSports();
           } else if (msg.type === 'assistant_action') {
             lastActivity.current = Date.now();
             setOverlayMode((prev) => (prev === 'photos' || prev === 'newspaper' ? 'none' : prev));
@@ -685,6 +693,7 @@ export const App: React.FC = () => {
           countdowns={countdowns}
           activeTrip={disney?.activeTrip || null}
           sports={sports}
+          bubbleHockey={bubbleHockey}
           puzzles={puzzles}
           activeTimerLabel={
             primaryActiveTimer

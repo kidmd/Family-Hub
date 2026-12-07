@@ -265,6 +265,27 @@ export interface SportsTeamStatus {
   detail: string;
 }
 
+export interface BubbleHockeyGame {
+  id: number;
+  game_key?: string;
+  home_team: string;
+  away_team: string;
+  home_score: number;
+  away_score: number;
+  status: 'live' | 'final';
+  period?: string;
+  clock?: string;
+  series_summary?: string;
+  note?: string;
+  updated_at: string;
+}
+
+export interface BubbleHockeyPayload {
+  leagueName: string;
+  liveGame: BubbleHockeyGame | null;
+  recentGames: BubbleHockeyGame[];
+}
+
 export interface TimerItem {
   id: number;
   kind: 'timer' | 'reminder';

@@ -525,6 +525,19 @@ function getDemoWeather(): WeatherData {
 function getDemoSports(): SportsTeamStatus[] {
   return [
     {
+      id: 'reinsvold-hockey-league',
+      name: 'Reinsvold Hockey League',
+      shortName: 'Reinsvold Hockey League',
+      sport: 'RHL',
+      icon: '🏒',
+      record: 'USA leads 2-1',
+      statusType: 'recent',
+      lastScore: 'USA 5 - Canada 4',
+      lastDetail: 'OT Winner!',
+      matchup: 'USA 5 - Canada 4',
+      detail: 'USA leads 2-1 · OT Winner!',
+    },
+    {
       id: 'nebraska-vb',
       name: 'Nebraska Cornhuskers Volleyball',
       shortName: 'Nebraska VB',
@@ -1004,6 +1017,36 @@ export async function handleDemoRequest<T>(method: string, path: string, body?: 
   // Weather, Sports & Photos
   if (cleanPath === '/api/weather') return getDemoWeather() as T;
   if (cleanPath === '/api/sports') return getDemoSports() as T;
+  if (cleanPath === '/api/sports/bubble-hockey') {
+    return {
+      leagueName: 'Reinsvold Hockey League',
+      liveGame: null,
+      recentGames: [
+        {
+          id: 1,
+          home_team: 'USA',
+          away_team: 'Canada',
+          home_score: 5,
+          away_score: 4,
+          status: 'final',
+          series_summary: 'USA leads 2-1',
+          note: 'OT Winner!',
+          updated_at: new Date().toISOString(),
+        },
+        {
+          id: 2,
+          home_team: 'Canada',
+          away_team: 'USA',
+          home_score: 4,
+          away_score: 2,
+          status: 'final',
+          series_summary: 'Series tied 1-1',
+          note: 'Final',
+          updated_at: new Date(Date.now() - 86400000).toISOString(),
+        },
+      ],
+    } as T;
+  }
   if (cleanPath === '/api/photos/on-this-day') return getDemoPhotos() as T;
   if (cleanPath === '/api/photos') {
     const otd = getDemoPhotos();

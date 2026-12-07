@@ -224,6 +224,21 @@ export function initDatabase() {
       solved_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(date_key, kind, solver_name)
     );
+
+    CREATE TABLE IF NOT EXISTS bubble_hockey_games (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      game_key TEXT UNIQUE,
+      home_team TEXT NOT NULL,
+      away_team TEXT NOT NULL,
+      home_score INTEGER NOT NULL DEFAULT 0,
+      away_score INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'final',
+      period TEXT DEFAULT '',
+      clock TEXT DEFAULT '',
+      series_summary TEXT DEFAULT '',
+      note TEXT DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   try {
