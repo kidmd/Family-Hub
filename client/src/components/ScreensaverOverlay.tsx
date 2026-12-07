@@ -134,6 +134,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
   const [now, setNow] = useState(() => new Date());
   const [photoIdx, setPhotoIdx] = useState(0);
   const [gazettePage, setGazettePage] = useState(0);
+  const [photoOrientation, setPhotoOrientation] = useState<'landscape' | 'portrait'>('landscape');
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -315,7 +316,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                       };
 
                 return (
-                  <div style={{ textAlign: 'center', marginBottom: 12 }}>
+                  <div style={{ textAlign: 'center', marginBottom: 6 }}>
                     <div className="newspaper-kicker">
                       {activeHeadline.kicker}
                       {headlines.length > 1 ? ` · ${(gazettePage % headlines.length) + 1}/${headlines.length}` : ''}
@@ -326,48 +327,47 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                 );
               })()}
 
-              <figure className="newspaper-photo-frame">
-                {currentPhoto ? (
-                  <>
-                    <div
-                      style={{
-                        background: '#2b2620',
-                        color: '#f8f3e6',
-                        fontFamily: "'Playfair Display', Georgia, serif",
-                        fontSize: 16,
-                        fontWeight: 700,
-                        letterSpacing: '0.06em',
-                        textTransform: 'uppercase',
-                        textAlign: 'center',
-                        padding: '6px 10px',
-                        marginBottom: 6,
-                      }}
-                    >
-                      ✦ {currentPhoto.label || `On This Day in ${hubName} History`} ✦
+              <div className="newspaper-photo-stage">
+                <figure
+                  className={`newspaper-photo-frame ${
+                    currentPhoto ? `newspaper-photo-frame--${photoOrientation}` : 'newspaper-photo-frame--empty'
+                  }`}
+                >
+                  {currentPhoto ? (
+                    <>
+                      <div className="newspaper-photo-banner">
+                        ✦ {currentPhoto.label || `On This Day in ${hubName} History`} ✦
+                      </div>
+                      <div className="newspaper-photo-wrap">
+                        <img
+                          key={currentPhoto.id}
+                          src={currentPhoto.id.startsWith('data:') ? currentPhoto.id : `/api/photos/image/${currentPhoto.id}`}
+                          alt={currentPhoto.name}
+                          className="newspaper-photo"
+                          onLoad={(e) => {
+                            const { naturalWidth, naturalHeight } = e.currentTarget;
+                            setPhotoOrientation(naturalHeight > naturalWidth ? 'portrait' : 'landscape');
+                          }}
+                        />
+                      </div>
+                      <figcaption className="newspaper-caption">
+                        From the {hubName} Archives · {currentPhoto.name.replace(/\.[^.]+$/, '')}
+                      </figcaption>
+                    </>
+                  ) : (
+                    <div className="newspaper-photo-placeholder">
+                      <div style={{ fontSize: 44 }}>🏰 ✨ 📰</div>
+                      <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: 22, fontWeight: 700 }}>
+                        On This Day in {hubName} History
+                      </div>
+                      <div style={{ fontSize: 13, opacity: 0.78, maxWidth: 380 }}>
+                        Point Settings → NAS Photo Folder to your <code>/nas/photography</code> share to rotate random
+                        memories taken on this date across the years!
+                      </div>
                     </div>
-                    <img
-                      key={currentPhoto.id}
-                      src={currentPhoto.id.startsWith('data:') ? currentPhoto.id : `/api/photos/image/${currentPhoto.id}`}
-                      alt={currentPhoto.name}
-                      className="newspaper-photo"
-                    />
-                    <figcaption className="newspaper-caption">
-                      From the {hubName} Archives · {currentPhoto.name.replace(/\.[^.]+$/, '')}
-                    </figcaption>
-                  </>
-                ) : (
-                  <div className="newspaper-photo-placeholder">
-                    <div style={{ fontSize: 44 }}>🏰 ✨ 📰</div>
-                    <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: 22, fontWeight: 700 }}>
-                      On This Day in {hubName} History
-                    </div>
-                    <div style={{ fontSize: 13, opacity: 0.78, maxWidth: 380 }}>
-                      Point Settings → NAS Photo Folder to your <code>/nas/photography</code> share to rotate random
-                      memories taken on this date across the years!
-                    </div>
-                  </div>
-                )}
-              </figure>
+                  )}
+                </figure>
+              </div>
 
               <blockquote className="newspaper-quote">
                 “{quote.text}” <span>— {quote.author}</span>
