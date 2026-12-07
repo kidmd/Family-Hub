@@ -188,7 +188,7 @@ function createInitialDemoState(): DemoState {
   return {
     nextId: 500,
     settings: {
-      hub_name: 'Our Family Hub',
+      hub_name: 'Reinsvold Family',
       setup_complete: 'true',
       weather_city: 'Des Moines, IA',
       weather_lat: '41.5868',
