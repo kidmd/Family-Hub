@@ -257,19 +257,22 @@ async function mapWithConcurrency<T, R>(items: T[], concurrency: number, fn: (it
   return results;
 }
 
-function getTodayDateKey(): { dateKey: string; targetMonth: number; targetDay: number } {
-  const now = new Date();
-  const targetMonth = now.getMonth() + 1;
-  const targetDay = now.getDate();
+function getDateKeyFor(d: Date): { dateKey: string; targetMonth: number; targetDay: number } {
+  const targetMonth = d.getMonth() + 1;
+  const targetDay = d.getDate();
   return {
-    dateKey: `${now.getFullYear()}-${targetMonth}-${targetDay}`,
+    dateKey: `${d.getFullYear()}-${targetMonth}-${targetDay}`,
     targetMonth,
     targetDay,
   };
 }
 
-function loadDiskCache(folder: string, dateKey: string) {
-  const raw = getSetting('on_this_day_cache', '');
+function getTodayDateKey(): { dateKey: string; targetMonth: number; targetDay: number } {
+  return getDateKeyFor(new Date());
+}
+
+function parseCacheSetting(key: string, folder: string, dateKey: string) {
+  const raw = getSetting(key, '');
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as {
@@ -287,13 +290,26 @@ function loadDiskCache(folder: string, dateKey: string) {
   return null;
 }
 
-export async function runOnThisDayScan(forceRefresh = false): Promise<OnThisDayResult> {
+function loadDiskCache(folder: string, dateKey: string) {
+  const current = parseCacheSetting('on_this_day_cache', folder, dateKey);
+  if (current) return current;
+  const prewarmed = parseCacheSetting('on_this_day_next_cache', folder, dateKey);
+  if (prewarmed) {
+    setSetting('on_this_day_cache', JSON.stringify(prewarmed));
+    return prewarmed;
+  }
+  return null;
+}
+
+export async function runOnThisDayScan(forceRefresh = false, targetDate?: Date): Promise<OnThisDayResult> {
   const folder = getSetting('nas_photo_path', '').trim();
   if (!folder) return { configured: false, accessible: false, scanning: false, mode: 'archive', photos: [] };
 
-  const { dateKey, targetMonth, targetDay } = getTodayDateKey();
+  const todayKey = getTodayDateKey().dateKey;
+  const { dateKey, targetMonth, targetDay } = getDateKeyFor(targetDate || new Date());
+  const isTomorrowPrewarm = dateKey !== todayKey;
 
-  if (!forceRefresh) {
+  if (!forceRefresh && !isTomorrowPrewarm) {
     if (cachedOnThisDay && cachedOnThisDay.root === folder && cachedOnThisDay.dateKey === dateKey) {
       return {
         configured: true,
@@ -307,7 +323,7 @@ export async function runOnThisDayScan(forceRefresh = false): Promise<OnThisDayR
     if (disk) {
       cachedOnThisDay = disk;
       pruneOldPhotoCaches(dateKey).catch(() => {});
-      prewarmDailyPhotoCache(disk.photos).catch(() => {});
+      prewarmDailyPhotoCache(disk.photos, dateKey).catch(() => {});
       return {
         configured: true,
         accessible: true,
@@ -461,11 +477,16 @@ export async function runOnThisDayScan(forceRefresh = false): Promise<OnThisDayR
       chosen = await selectVisuallyDistinctByYear(fallbackPool, 12, 60);
     }
 
-    cachedOnThisDay = { root: folder, dateKey, mode, photos: chosen };
-    setSetting('on_this_day_cache', JSON.stringify(cachedOnThisDay));
+    const payload = { root: folder, dateKey, mode, photos: chosen };
+    if (isTomorrowPrewarm) {
+      setSetting('on_this_day_next_cache', JSON.stringify(payload));
+    } else {
+      cachedOnThisDay = payload;
+      setSetting('on_this_day_cache', JSON.stringify(payload));
+    }
     // Clean up previous days' cached copies and pre-warm enhanced copies in the background
     pruneOldPhotoCaches(dateKey).catch(() => {});
-    prewarmDailyPhotoCache(chosen).catch(() => {});
+    prewarmDailyPhotoCache(chosen, dateKey).catch(() => {});
 
     return { configured: true, accessible: true, scanning: false, mode, photos: chosen };
   } finally {
@@ -674,7 +695,7 @@ async function analyzePhotoLuminance(sourcePath: string): Promise<LumaAnalysis |
  * applying gentle brightness/contrast quick-fixes ONLY when luminance stats indicate a dark,
  * washed-out/overexposed, or flat/low-contrast photo. Originals on the NAS are never modified.
  */
-export async function getCachedEnhancedPhotoPath(id: string): Promise<string | null> {
+export async function getCachedEnhancedPhotoPath(id: string, targetDateKey?: string): Promise<string | null> {
   const sourcePath = resolveNasPhotoPath(id);
   if (!sourcePath) return null;
 
@@ -683,7 +704,7 @@ export async function getCachedEnhancedPhotoPath(id: string): Promise<string | n
     return sourcePath;
   }
 
-  const { dateKey } = getTodayDateKey();
+  const dateKey = targetDateKey || getTodayDateKey().dateKey;
   const dayDir = path.join(PHOTO_CACHE_ROOT, dateKey);
   const hashKey = crypto.createHash('sha1').update(id).digest('hex');
   const cachedPath = path.join(dayDir, `${hashKey}.jpg`);
@@ -745,9 +766,9 @@ export async function getCachedEnhancedPhotoPath(id: string): Promise<string | n
   return job;
 }
 
-async function prewarmDailyPhotoCache(photos: OnThisDayPhoto[]): Promise<void> {
+async function prewarmDailyPhotoCache(photos: OnThisDayPhoto[], targetDateKey?: string): Promise<void> {
   // Process quietly in background (2 concurrent) so daily Gazette photos load instantaneously
   await mapWithConcurrency(photos, 2, async (p) => {
-    await getCachedEnhancedPhotoPath(p.id).catch(() => null);
+    await getCachedEnhancedPhotoPath(p.id, targetDateKey).catch(() => null);
   });
 }
