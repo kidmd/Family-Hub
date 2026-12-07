@@ -580,14 +580,25 @@ export function resolveNasPhotoPath(id: string): string | null {
 // --- Non-Destructive Daily Photo Cache & Auto Quick-Fix (Brightness / Contrast) ---
 
 const PHOTO_CACHE_ROOT = path.join(dataDir, 'photo-cache');
+const PHOTO_CACHE_RETENTION_DAYS = 7;
 const inFlightPhotoFixes = new Map<string, Promise<string | null>>();
+
+function parseDateKeyMs(dateKey: string): number | null {
+  const m = dateKey.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+}
 
 async function pruneOldPhotoCaches(activeDateKey: string): Promise<void> {
   try {
     if (!fs.existsSync(PHOTO_CACHE_ROOT)) return;
+    const activeMs = parseDateKeyMs(activeDateKey) ?? Date.now();
+    const maxAgeMs = PHOTO_CACHE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
     const entries = await fsp.readdir(PHOTO_CACHE_ROOT, { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.isDirectory() && entry.name !== activeDateKey) {
+      if (!entry.isDirectory() || entry.name === activeDateKey) continue;
+      const entryMs = parseDateKeyMs(entry.name);
+      if (entryMs === null || activeMs - entryMs >= maxAgeMs) {
         await fsp.rm(path.join(PHOTO_CACHE_ROOT, entry.name), { recursive: true, force: true }).catch(() => {});
       }
     }

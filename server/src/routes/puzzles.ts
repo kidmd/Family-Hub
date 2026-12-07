@@ -93,137 +93,174 @@ const CURATED_CONNECTIONS: ConnectionsPuzzle[] = [
   },
 ];
 
-// Strictly verified 5x5 English word squares so EVERY Across & Down crossing matches 100%:
-const CLEAN_WORD_SQUARES: { title: string; words: string[]; acrossClues: string[]; downClues: string[] }[] = [
-  {
-    title: 'Cozy Morning Mini',
-    words: ['HEART', 'EAGER', 'APPLE', 'REALM', 'TREES'],
-    acrossClues: [
-      'Symbol of love',
-      'Excited and ready to go',
-      'Crisp fruit for fall pie',
-      'A storybook kingdom',
-      'Oaks, maples, and pines',
-    ],
-    downClues: [
-      'Valentine shape',
-      'Enthusiastic',
-      'Teacher’s desk fruit',
-      'Royal domain',
-      'Forest shade providers',
-    ],
-  },
-  {
-    title: 'Starlight Sky Mini',
-    words: ['STARS', 'TONIC', 'ANGEL', 'RILED', 'SCENT'],
-    acrossClues: [
-      'Wish upon these at night',
-      'Bubbly mixer with lime',
-      'Heavenly guardian',
-      'Worked up or bothered',
-      'Fresh-baked aroma',
-    ],
-    downClues: [
-      'Milky Way twinklers',
-      'Refreshing pick-me-up',
-      'Winged Christmas topper',
-      'Agitated',
-      'Perfume trail',
-    ],
-  },
+// Mathematically verified 5x5 Mini Crosswords (every Across & Down crossing is derived directly from `grid`!)
+interface VerifiedMiniSpec {
+  title: string;
+  grid: string[]; // 5 rows of 5 chars ('#' = black square)
+  acrossClues: Record<string, string>;
+  downClues: Record<string, string>;
+}
+
+const VERIFIED_MINI_CROSSWORDS: VerifiedMiniSpec[] = [
   {
     title: 'Game Day Mini',
-    words: ['SCORE', 'CORAL', 'ORBIT', 'RATES', 'ELITE'],
-    acrossClues: [
-      'Goal or touchdown!',
-      'Finding Nemo reef',
-      'Planet’s path in space',
-      'Hotel nightly prices',
-      'Top-tier varsity squad',
-    ],
-    downClues: [
-      'Check the ___board',
-      'Pinkish-orange ocean reef',
-      'Go around the sun',
-      'Reviews with stars',
-      'Best of the best',
-    ],
+    grid: ['##CAT', '#SORE', 'STATE', 'PASS#', 'ART##'],
+    acrossClues: {
+      CAT: 'Purring house pet',
+      SORE: 'Achy after a long run',
+      STATE: 'Iowa or Florida, e.g.',
+      PASS: 'Throw the football downfield',
+      ART: 'Paintings and drawings',
+    },
+    downClues: {
+      SPA: 'Relaxing massage getaway',
+      STAR: 'Twinkling light in the night sky',
+      COAST: 'Where the ocean meets the shore',
+      ARTS: 'Crafts’ creative partner',
+      TEE: 'Little peg under a golf ball',
+    },
   },
   {
-    title: 'Park Day Smile Mini',
-    words: ['SMILE', 'MURAL', 'IRATE', 'LATER', 'ELENA'],
-    acrossClues: [
-      'Peace begins with a ___',
-      'Big colorful wall artwork',
-      'Really steamed up',
-      '“See ya ___!”',
-      'Disney princess of Avalor',
-    ],
-    downClues: [
-      'Happy expression for photos',
-      'Painted hallway scene',
-      'Furious',
-      'Not now, maybe ___',
-      'Princess ___ of Avalor',
-    ],
+    title: 'Sunny Morning Mini',
+    grid: ['##RAY', '#SURE', 'POLES', 'IDEA#', 'EAR##'],
+    acrossClues: {
+      RAY: 'Beam of sunshine',
+      SURE: '“You bet!”',
+      POLES: 'North and South ends of Earth',
+      IDEA: 'Lightbulb moment',
+      EAR: 'Corn on the cob unit',
+    },
+    downClues: {
+      PIE: 'Warm apple dessert',
+      SODA: 'Fizzy fountain drink',
+      RULER: '12-inch desk tool',
+      AREA: 'Neighborhood or region',
+      YES: 'Enthusiastic agreement',
+    },
   },
   {
-    title: 'runDisney Pace Mini',
-    words: ['PACES', 'ALIVE', 'CIDER', 'EVENT', 'SERFS'],
-    acrossClues: [
-      'Marathon runner speeds',
-      'Feeling energetic and awake',
-      'Warm spiced apple drink',
-      'Race day or birthday party',
-      'Medieval castle workers',
-    ],
-    downClues: [
-      'Steps measured on a watch',
-      'Full of life',
-      'Orchard press beverage',
-      'Calendar entry',
-      'Middle Ages peasants',
-    ],
+    title: 'Kitchen Party Mini',
+    grid: ['##PAN', '#SALE', 'STRAW', 'EATS#', 'TRY##'],
+    acrossClues: {
+      PAN: 'Skillet on the stove',
+      SALE: 'Discount event at the store',
+      STRAW: 'Sipper for a milkshake',
+      EATS: 'Enjoys dinner',
+      TRY: 'Give it a shot',
+    },
+    downClues: {
+      SET: 'Ready, ___, go!',
+      STAR: 'Wishing-upon night sky sight',
+      PARTY: 'Birthday celebration',
+      ALAS: '“Oh dear, too bad!”',
+      NEW: 'Brand-___ out of the box',
+    },
   },
   {
-    title: 'Baking Day Mini',
-    words: ['BREAD', 'ROVER', 'EVADE', 'ADMIT', 'DETER'],
-    acrossClues: [
-      'Warm sourdough loaf',
-      'Friendly dog name',
-      'Slip past a tackler',
-      'Ticket says “___ One”',
-      'Discourage from trying',
-    ],
-    downClues: [
-      'Toast starts as this',
-      'Mars explorer vehicle',
-      'Dodge cleverly',
-      'Confess openly',
-      'Keep away from',
-    ],
+    title: 'Travel Day Mini',
+    grid: ['##PEA', '#PLOT', 'PLANE', 'RATS#', 'ONE##'],
+    acrossClues: {
+      PEA: 'Tiny green veggie in a pod',
+      PLOT: 'Storyline of a book or movie',
+      PLANE: 'Jet heading to Orlando',
+      RATS: '“Darn it!”',
+      ONE: 'Number on a foam finger',
+    },
+    downClues: {
+      PRO: 'Seasoned expert',
+      PLAN: 'Trip itinerary',
+      PLATE: 'Dinnerware dish',
+      EONS: 'Ages and ages',
+      ATE: 'Had breakfast already',
+    },
+  },
+  {
+    title: 'Bakery & Music Mini',
+    grid: ['##BAY', '#CARE', 'POKES', 'IDEA#', 'EAR##'],
+    acrossClues: {
+      BAY: 'Calm coastal inlet',
+      CARE: 'Look after with kindness',
+      POKES: 'Gentle nudges',
+      IDEA: 'Clever thought',
+      EAR: 'What you lend when listening',
+    },
+    downClues: {
+      PIE: 'Baked fruit crust treat',
+      CODA: 'Final musical section of a song',
+      BAKER: 'Sourdough bread maker',
+      AREA: 'Length times width',
+      YES: 'Thumbs-up answer',
+    },
   },
 ];
 
-function buildMiniCrosswordFromSquare(sq: (typeof CLEAN_WORD_SQUARES)[number]): MiniCrosswordPuzzle {
-  return {
-    title: sq.title,
-    grid: sq.words,
-    across: sq.words.map((w, r) => ({
-      num: r === 0 ? 1 : r + 5,
-      clue: sq.acrossClues[r],
-      answer: w,
-      row: r,
-      col: 0,
-    })),
-    down: sq.words.map((w, c) => ({
-      num: c + 1,
-      clue: sq.downClues[c],
-      answer: w,
-      row: 0,
-      col: c,
-    })),
-  };
+function buildMiniCrossword(spec: VerifiedMiniSpec): MiniCrosswordPuzzle {
+  const rows = spec.grid.length;
+  const cols = spec.grid[0]?.length || 0;
+  const across: MiniCrosswordClue[] = [];
+  const down: MiniCrosswordClue[] = [];
+  let num = 1;
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (spec.grid[r][c] === '#') continue;
+
+      const startsAcross = (c === 0 || spec.grid[r][c - 1] === '#') && c + 1 < cols && spec.grid[r][c + 1] !== '#';
+      const startsDown = (r === 0 || spec.grid[r - 1][c] === '#') && r + 1 < rows && spec.grid[r + 1][c] !== '#';
+      if (!startsAcross && !startsDown) continue;
+
+      if (startsAcross) {
+        let answer = '';
+        let cc = c;
+        while (cc < cols && spec.grid[r][cc] !== '#') {
+          answer += spec.grid[r][cc];
+          cc++;
+        }
+        across.push({
+          num,
+          clue: spec.acrossClues[answer] || answer,
+          answer,
+          row: r,
+          col: c,
+        });
+      }
+
+      if (startsDown) {
+        let answer = '';
+        let rr = r;
+        while (rr < rows && spec.grid[rr][c] !== '#') {
+          answer += spec.grid[rr][c];
+          rr++;
+        }
+        down.push({
+          num,
+          clue: spec.downClues[answer] || answer,
+          answer,
+          row: r,
+          col: c,
+        });
+      }
+
+      num++;
+    }
+  }
+
+  return { title: spec.title, grid: spec.grid, across, down };
+}
+
+function isValidMiniCrossword(cw: MiniCrosswordPuzzle | null | undefined): boolean {
+  if (!cw || !Array.isArray(cw.grid) || cw.grid.length !== 5) return false;
+  for (const a of cw.across || []) {
+    for (let i = 0; i < a.answer.length; i++) {
+      if (cw.grid[a.row]?.[a.col + i] !== a.answer[i]) return false;
+    }
+  }
+  for (const d of cw.down || []) {
+    for (let i = 0; i < d.answer.length; i++) {
+      if (cw.grid[d.row + i]?.[d.col] !== d.answer[i]) return false;
+    }
+  }
+  return (cw.across?.length || 0) > 0 && (cw.down?.length || 0) > 0;
 }
 
 function getTodayKey(): string {
@@ -346,9 +383,19 @@ puzzlesRouter.get('/puzzles/today', async (_req, res) => {
     | { puzzle_json: string; solved_by: string; solve_seconds: number | null; hints_used?: number | null; solved_at: string | null }
     | undefined;
 
-  if (!cwRow) {
-    const sq = CLEAN_WORD_SQUARES[dayIndex() % CLEAN_WORD_SQUARES.length];
-    const cw = buildMiniCrosswordFromSquare(sq);
+  let needsCrosswordRebuild = !cwRow;
+  if (cwRow) {
+    try {
+      const parsed = JSON.parse(cwRow.puzzle_json) as MiniCrosswordPuzzle;
+      if (!isValidMiniCrossword(parsed)) needsCrosswordRebuild = true;
+    } catch {
+      needsCrosswordRebuild = true;
+    }
+  }
+
+  if (!cwRow || needsCrosswordRebuild) {
+    const spec = VERIFIED_MINI_CROSSWORDS[dayIndex() % VERIFIED_MINI_CROSSWORDS.length];
+    const cw = buildMiniCrossword(spec);
     db.prepare(
       "INSERT OR REPLACE INTO daily_puzzles (date_key, kind, puzzle_json, hints_used) VALUES (?, 'crossword', ?, 0)"
     ).run(dateKey, JSON.stringify(cw));
@@ -411,9 +458,9 @@ puzzlesRouter.post('/puzzles/connections/new', async (_req, res) => {
 // --- Load Another 5x5 Mini Crossword (does NOT overwrite today's official daily!) ---
 puzzlesRouter.post('/puzzles/crossword/next', (req, res) => {
   const currentTitle = String(req.body?.currentTitle || '');
-  const idx = CLEAN_WORD_SQUARES.findIndex((s) => s.title === currentTitle);
-  const nextSq = CLEAN_WORD_SQUARES[(idx + 1) % CLEAN_WORD_SQUARES.length];
-  const cw = buildMiniCrosswordFromSquare(nextSq);
+  const idx = VERIFIED_MINI_CROSSWORDS.findIndex((s) => s.title === currentTitle);
+  const nextSpec = VERIFIED_MINI_CROSSWORDS[(idx + 1) % VERIFIED_MINI_CROSSWORDS.length];
+  const cw = buildMiniCrossword(nextSpec);
 
   res.json({ puzzle: cw, isBonus: true, solvedBy: '', solveSeconds: null, hintsUsed: 0, solves: [] });
 });
