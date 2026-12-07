@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { db, getAllSettings, setSetting } from '../db/database.js';
 import { geocodeCity, getWeather } from '../services/weather.js';
-import { getOnThisDaySnapshot, listNasPhotosAsync, resolveNasPhotoPath, runOnThisDayScan } from '../services/photos.js';
+import { getCachedEnhancedPhotoPath, getOnThisDaySnapshot, listNasPhotosAsync, resolveNasPhotoPath, runOnThisDayScan } from '../services/photos.js';
 import { getCompanionQrInfo } from '../services/network.js';
 import { getSportsStatuses, invalidateSportsCache } from '../services/sports.js';
 import { broadcastHubEvent } from '../services/hubEvents.js';
@@ -117,9 +117,10 @@ coreRouter.get('/photos/on-this-day', (req, res) => {
   res.json(getOnThisDaySnapshot(force));
 });
 
-coreRouter.get('/photos/image/:id', (req, res) => {
-  const filePath = resolveNasPhotoPath(req.params.id);
+coreRouter.get('/photos/image/:id', async (req, res) => {
+  const filePath = (await getCachedEnhancedPhotoPath(req.params.id)) || resolveNasPhotoPath(req.params.id);
   if (!filePath) return res.status(404).send('Photo not found');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
   res.sendFile(filePath);
 });
 

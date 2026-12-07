@@ -1,8 +1,9 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
-import { getSetting, setSetting } from '../db/database.js';
+import { dataDir, getSetting, setSetting } from '../db/database.js';
 
 const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
 
@@ -305,6 +306,8 @@ export async function runOnThisDayScan(forceRefresh = false): Promise<OnThisDayR
     const disk = loadDiskCache(folder, dateKey);
     if (disk) {
       cachedOnThisDay = disk;
+      pruneOldPhotoCaches(dateKey).catch(() => {});
+      prewarmDailyPhotoCache(disk.photos).catch(() => {});
       return {
         configured: true,
         accessible: true,
@@ -460,6 +463,9 @@ export async function runOnThisDayScan(forceRefresh = false): Promise<OnThisDayR
 
     cachedOnThisDay = { root: folder, dateKey, mode, photos: chosen };
     setSetting('on_this_day_cache', JSON.stringify(cachedOnThisDay));
+    // Clean up previous days' cached copies and pre-warm enhanced copies in the background
+    pruneOldPhotoCaches(dateKey).catch(() => {});
+    prewarmDailyPhotoCache(chosen).catch(() => {});
 
     return { configured: true, accessible: true, scanning: false, mode, photos: chosen };
   } finally {
@@ -486,6 +492,8 @@ export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
     const disk = loadDiskCache(folder, dateKey);
     if (disk) {
       cachedOnThisDay = disk;
+      pruneOldPhotoCaches(dateKey).catch(() => {});
+      prewarmDailyPhotoCache(disk.photos).catch(() => {});
       return {
         configured: true,
         accessible: true,
@@ -567,4 +575,168 @@ export function resolveNasPhotoPath(id: string): string | null {
   } catch {
     return null;
   }
+}
+
+// --- Non-Destructive Daily Photo Cache & Auto Quick-Fix (Brightness / Contrast) ---
+
+const PHOTO_CACHE_ROOT = path.join(dataDir, 'photo-cache');
+const inFlightPhotoFixes = new Map<string, Promise<string | null>>();
+
+async function pruneOldPhotoCaches(activeDateKey: string): Promise<void> {
+  try {
+    if (!fs.existsSync(PHOTO_CACHE_ROOT)) return;
+    const entries = await fsp.readdir(PHOTO_CACHE_ROOT, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory() && entry.name !== activeDateKey) {
+        await fsp.rm(path.join(PHOTO_CACHE_ROOT, entry.name), { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  } catch {
+    // non-fatal cache cleanup
+  }
+}
+
+interface LumaAnalysis {
+  mean: number;
+  stdDev: number;
+  p2: number;
+  p50: number;
+  p98: number;
+}
+
+/**
+ * Fast luminance analysis on a tiny 160px grayscale thumbnail (<5ms) so we can detect
+ * underexposed, overexposed, or flat/low-contrast photos without being fooled by stray pixels.
+ */
+async function analyzePhotoLuminance(sourcePath: string): Promise<LumaAnalysis | null> {
+  try {
+    const raw = await sharp(sourcePath, { failOn: 'none' })
+      .rotate()
+      .resize(160, 160, { fit: 'inside', withoutEnlargement: true })
+      .grayscale()
+      .raw()
+      .toBuffer();
+
+    const n = raw.length;
+    if (n === 0) return null;
+
+    const hist = new Uint32Array(256);
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const v = raw[i];
+      hist[v]++;
+      sum += v;
+    }
+    const mean = sum / n;
+
+    let varSum = 0;
+    for (let i = 0; i < n; i++) {
+      const d = raw[i] - mean;
+      varSum += d * d;
+    }
+    const stdDev = Math.sqrt(varSum / n);
+
+    const percentile = (pct: number): number => {
+      const target = Math.floor(n * pct);
+      let acc = 0;
+      for (let v = 0; v < 256; v++) {
+        acc += hist[v];
+        if (acc >= target) return v;
+      }
+      return 255;
+    };
+
+    return {
+      mean,
+      stdDev,
+      p2: percentile(0.02),
+      p50: percentile(0.5),
+      p98: percentile(0.98),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Generates a non-destructive daily cached copy of a NAS photo in `data/photo-cache/<dateKey>/`,
+ * applying gentle brightness/contrast quick-fixes ONLY when luminance stats indicate a dark,
+ * washed-out/overexposed, or flat/low-contrast photo. Originals on the NAS are never modified.
+ */
+export async function getCachedEnhancedPhotoPath(id: string): Promise<string | null> {
+  const sourcePath = resolveNasPhotoPath(id);
+  if (!sourcePath) return null;
+
+  // Serve animated GIFs untouched so we don't freeze animation
+  if (path.extname(sourcePath).toLowerCase() === '.gif') {
+    return sourcePath;
+  }
+
+  const { dateKey } = getTodayDateKey();
+  const dayDir = path.join(PHOTO_CACHE_ROOT, dateKey);
+  const hashKey = crypto.createHash('sha1').update(id).digest('hex');
+  const cachedPath = path.join(dayDir, `${hashKey}.jpg`);
+
+  if (fs.existsSync(cachedPath)) {
+    return cachedPath;
+  }
+
+  const existing = inFlightPhotoFixes.get(cachedPath);
+  if (existing) return existing;
+
+  const job = (async (): Promise<string | null> => {
+    try {
+      await fsp.mkdir(dayDir, { recursive: true });
+      const stats = await analyzePhotoLuminance(sourcePath);
+
+      let pipeline = sharp(sourcePath, { failOn: 'none' })
+        .rotate()
+        .resize(1920, 1920, { fit: 'inside', withoutEnlargement: true });
+
+      if (stats) {
+        const dynamicRange = stats.p98 - stats.p2;
+        const isTooDark = stats.mean < 85 && stats.p50 < 82;
+        const isTooBright = stats.mean > 188 && stats.p2 > 45;
+        const isFlatContrast = dynamicRange < 155 || stats.stdDev < 36;
+
+        if (isTooDark) {
+          // Gentle shadow/midtone lift without washing out true night scenes
+          const deficit = Math.min(1, (85 - stats.mean) / 55);
+          const brightness = Number((1.08 + deficit * 0.22).toFixed(2)); // 1.08..1.30
+          const gammaVal = Number((1.12 + deficit * 0.28).toFixed(2)); // 1.12..1.40
+          pipeline = pipeline.gamma(gammaVal).modulate({ brightness, saturation: 1.05 });
+          if (isFlatContrast) {
+            pipeline = pipeline.normalise({ lower: 1, upper: 99 });
+          }
+        } else if (isTooBright) {
+          // Gently recover overexposed / washed-out photos
+          const excess = Math.min(1, (stats.mean - 188) / 45);
+          const brightness = Number((0.94 - excess * 0.1).toFixed(2)); // 0.84..0.94
+          pipeline = pipeline.modulate({ brightness, saturation: 1.06 }).normalise({ lower: 1, upper: 99 });
+        } else if (isFlatContrast) {
+          // Stretch flat/hazy contrast gently while preserving skin tones
+          pipeline = pipeline.normalise({ lower: 1, upper: 99 }).modulate({ saturation: 1.05 });
+        }
+      }
+
+      const tmpPath = `${cachedPath}.tmp`;
+      await pipeline.jpeg({ quality: 88, mozjpeg: true }).toFile(tmpPath);
+      await fsp.rename(tmpPath, cachedPath);
+      return cachedPath;
+    } catch {
+      return sourcePath;
+    } finally {
+      inFlightPhotoFixes.delete(cachedPath);
+    }
+  })();
+
+  inFlightPhotoFixes.set(cachedPath, job);
+  return job;
+}
+
+async function prewarmDailyPhotoCache(photos: OnThisDayPhoto[]): Promise<void> {
+  // Process quietly in background (2 concurrent) so daily Gazette photos load instantaneously
+  await mapWithConcurrency(photos, 2, async (p) => {
+    await getCachedEnhancedPhotoPath(p.id).catch(() => null);
+  });
 }
