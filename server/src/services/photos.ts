@@ -580,7 +580,7 @@ export function resolveNasPhotoPath(id: string): string | null {
 // --- Non-Destructive Daily Photo Cache & Auto Quick-Fix (Brightness / Contrast) ---
 
 const PHOTO_CACHE_ROOT = path.join(dataDir, 'photo-cache');
-const PHOTO_CACHE_RETENTION_DAYS = 7;
+const PHOTO_CACHE_RETENTION_DAYS = 30;
 const inFlightPhotoFixes = new Map<string, Promise<string | null>>();
 
 function parseDateKeyMs(dateKey: string): number | null {
