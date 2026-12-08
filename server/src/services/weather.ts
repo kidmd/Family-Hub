@@ -27,8 +27,15 @@ export interface WeatherDay {
 
 export interface WeatherData {
   city: string;
+  lat: number;
+  lon: number;
   temperature: number;
   feelsLike: number;
+  humidity?: number;
+  windSpeed?: number;
+  windDirection?: number;
+  precipitation?: number;
+  cloudCover?: number;
   weatherCode: number;
   description: string;
   icon: string;
@@ -78,23 +85,33 @@ export async function getWeather(force = false): Promise<WeatherData> {
     | 'fahrenheit'
     | 'celsius';
 
-  const cacheKey = `${lat}:${lon}:${units}`;
+  const cacheKey = `v2:${lat}:${lon}:${units}`;
   if (!force && cachedWeather && cachedWeather.key === cacheKey && Date.now() < cachedWeather.expiresAt) {
     return cachedWeather.data;
   }
 
   const windUnit = units === 'celsius' ? 'kmh' : 'mph';
+  const precipUnit = units === 'celsius' ? 'mm' : 'inch';
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}` +
-    `&current=temperature_2m,apparent_temperature,weather_code` +
+    `&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation,cloud_cover,weather_code` +
     `&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_probability_max,wind_speed_10m_max,uv_index_max,sunrise,sunset` +
     `&hourly=temperature_2m,precipitation_probability,weather_code` +
-    `&temperature_unit=${units}&wind_speed_unit=${windUnit}&timezone=auto&forecast_days=5`;
+    `&temperature_unit=${units}&wind_speed_unit=${windUnit}&precipitation_unit=${precipUnit}&timezone=auto&forecast_days=5`;
 
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Weather API error (${res.status})`);
   const json = (await res.json()) as {
-    current: { temperature_2m: number; apparent_temperature: number; weather_code: number };
+    current: {
+      temperature_2m: number;
+      apparent_temperature: number;
+      relative_humidity_2m?: number;
+      wind_speed_10m?: number;
+      wind_direction_10m?: number;
+      precipitation?: number;
+      cloud_cover?: number;
+      weather_code: number;
+    };
     daily: {
       time: string[];
       weather_code: number[];
@@ -176,8 +193,17 @@ export async function getWeather(force = false): Promise<WeatherData> {
 
   const data: WeatherData = {
     city,
+    lat: Number(lat),
+    lon: Number(lon),
     temperature: Math.round(json.current.temperature_2m),
     feelsLike: Math.round(json.current.apparent_temperature),
+    humidity:
+      json.current.relative_humidity_2m !== undefined ? Math.round(json.current.relative_humidity_2m) : undefined,
+    windSpeed: json.current.wind_speed_10m !== undefined ? Math.round(json.current.wind_speed_10m) : undefined,
+    windDirection:
+      json.current.wind_direction_10m !== undefined ? Math.round(json.current.wind_direction_10m) : undefined,
+    precipitation: json.current.precipitation,
+    cloudCover: json.current.cloud_cover !== undefined ? Math.round(json.current.cloud_cover) : undefined,
     weatherCode: json.current.weather_code,
     description: currentInfo.description,
     icon: currentInfo.icon,

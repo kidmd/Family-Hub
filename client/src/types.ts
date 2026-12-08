@@ -213,8 +213,15 @@ export interface WeatherDay {
 
 export interface WeatherData {
   city: string;
+  lat?: number;
+  lon?: number;
   temperature: number;
   feelsLike: number;
+  humidity?: number;
+  windSpeed?: number;
+  windDirection?: number;
+  precipitation?: number;
+  cloudCover?: number;
   description: string;
   icon: string;
   high: number;

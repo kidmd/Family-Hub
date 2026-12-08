@@ -50,6 +50,7 @@ import { PuzzlesView } from './modules/PuzzlesView';
 import { SettingsView } from './modules/SettingsView';
 import { ScreensaverOverlay } from './components/ScreensaverOverlay';
 import { VoiceAssistantModal } from './components/VoiceAssistantModal';
+import { CurrentWeatherModal } from './components/CurrentWeatherModal';
 import { formatRemaining, getTimerRemainingSeconds, TimersModal } from './components/TimersModal';
 
 function playAlarmChime() {
@@ -131,6 +132,7 @@ export const App: React.FC = () => {
   const [overlayMode, setOverlayMode] = useState<'none' | 'photos' | 'newspaper' | 'sleep'>('none');
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [timersOpen, setTimersOpen] = useState(false);
+  const [weatherModalOpen, setWeatherModalOpen] = useState(false);
   const [liveToast, setLiveToast] = useState('');
   const announcedTimersRef = useRef<Set<number>>(new Set());
   const sleepSnoozeUntil = useRef<number>(0);
@@ -474,7 +476,14 @@ export const App: React.FC = () => {
 
         <div className="top-right">
           {weather && (
-            <div className="weather-pill" title={weather.city}>
+            <div
+              className="weather-pill"
+              role="button"
+              tabIndex={0}
+              onClick={() => setWeatherModalOpen(true)}
+              style={{ cursor: 'pointer' }}
+              title={`${weather.city} — Click for current weather & radar`}
+            >
               <span style={{ fontSize: 18 }}>{weather.icon}</span>
               <span>
                 {weather.temperature}°{weather.units === 'celsius' ? 'C' : 'F'}
@@ -666,6 +675,16 @@ export const App: React.FC = () => {
         onActionCompleted={refreshAll}
         geminiConfigured={Boolean(settings.gemini_api_key)}
       />
+
+      {/* Current Weather & Radar Modal */}
+      {weatherModalOpen && weather && (
+        <CurrentWeatherModal
+          weather={weather}
+          fallbackLat={Number(settings.weather_lat || '28.5383')}
+          fallbackLon={Number(settings.weather_lon || '-81.3792')}
+          onClose={() => setWeatherModalOpen(false)}
+        />
+      )}
 
       {/* Fullscreen Photo Frame, Newspaper, or Night Sleep Mode */}
       {overlayMode !== 'none' && (
