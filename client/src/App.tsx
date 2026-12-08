@@ -87,6 +87,7 @@ function isWithinSleepWindow(now: Date, startHHMM: string, endHHMM: string): boo
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<NavTab>('overview');
+  const [puzzleInitialGame, setPuzzleInitialGame] = useState<'connections' | 'crossword'>('connections');
   const [now, setNow] = useState(() => new Date());
 
   const [settings, setSettings] = useState<Settings>({
@@ -552,7 +553,9 @@ export const App: React.FC = () => {
         {tab === 'shopping' && <ShoppingView lists={lists} onRefresh={refreshAll} />}
         {tab === 'disney' && <DisneyView disney={disney} onRefresh={refreshAll} />}
         {tab === 'draw' && <DrawingPadView doodles={doodles} onRefresh={refreshAll} />}
-        {tab === 'puzzles' && <PuzzlesView members={members} onSolved={refreshPuzzles} />}
+        {tab === 'puzzles' && (
+          <PuzzlesView members={members} initialGame={puzzleInitialGame} onSolved={refreshPuzzles} />
+        )}
         {tab === 'settings' && (
           <SettingsView
             settings={settings}
@@ -706,6 +709,15 @@ export const App: React.FC = () => {
               // Snooze sleep mode for 15 minutes when manually tapped awake overnight
               sleepSnoozeUntil.current = Date.now() + 15 * 60 * 1000;
             }
+            setOverlayMode('none');
+          }}
+          onOpenPuzzles={(game) => {
+            lastActivity.current = Date.now();
+            if (overlayMode === 'sleep') {
+              sleepSnoozeUntil.current = Date.now() + 15 * 60 * 1000;
+            }
+            if (game) setPuzzleInitialGame(game);
+            setTab('puzzles');
             setOverlayMode('none');
           }}
         />

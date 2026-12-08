@@ -39,6 +39,7 @@ interface Props {
   puzzles?: TodayPuzzlesPayload | null;
   activeTimerLabel?: string | null;
   onWake: () => void;
+  onOpenPuzzles?: (game?: 'connections' | 'crossword') => void;
 }
 
 const PERSON_PHRASES = [
@@ -130,6 +131,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
   puzzles = null,
   activeTimerLabel,
   onWake,
+  onOpenPuzzles,
 }) => {
   const [now, setNow] = useState(() => new Date());
   const [photoIdx, setPhotoIdx] = useState(0);
@@ -405,12 +407,20 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                   <h2 className="newspaper-section-head">Daily Puzzle Desk</h2>
                   <div className="newspaper-list" style={{ gap: 6 }}>
                     <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onOpenPuzzles) onOpenPuzzles('connections');
+                        else onWake();
+                      }}
                       style={{
                         padding: '6px 9px',
                         background: '#efe8d8',
                         border: '1px solid #c9bfa9',
                         fontSize: 12.5,
                         lineHeight: 1.3,
+                        cursor: 'pointer',
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
@@ -449,12 +459,20 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                     </div>
 
                     <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onOpenPuzzles) onOpenPuzzles('crossword');
+                        else onWake();
+                      }}
                       style={{
                         padding: '6px 9px',
                         background: '#efe8d8',
                         border: '1px solid #c9bfa9',
                         fontSize: 12.5,
                         lineHeight: 1.3,
+                        cursor: 'pointer',
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>

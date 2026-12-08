@@ -12,6 +12,7 @@ import {
 
 interface Props {
   members: FamilyMember[];
+  initialGame?: 'connections' | 'crossword';
   onSolved?: () => void;
 }
 
@@ -43,8 +44,12 @@ function formatClock(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-export const PuzzlesView: React.FC<Props> = ({ members, onSolved }) => {
-  const [activeGame, setActiveGame] = useState<'connections' | 'crossword'>('connections');
+export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved }) => {
+  const [activeGame, setActiveGame] = useState<'connections' | 'crossword'>(initialGame || 'connections');
+
+  useEffect(() => {
+    if (initialGame) setActiveGame(initialGame);
+  }, [initialGame]);
   const [loading, setLoading] = useState(true);
   const [dateKey, setDateKey] = useState('');
 
@@ -558,6 +563,18 @@ export const PuzzlesView: React.FC<Props> = ({ members, onSolved }) => {
               }}
             >
               <Trophy size={14} /> Solved by {connSolvedBy}
+              {(() => {
+                const match = connSolves.find((s) => s.solver_name === connSolvedBy) || connSolves[0];
+                if (!match) return '';
+                const parts: string[] = [];
+                if (match.solve_seconds !== null && match.solve_seconds !== undefined) {
+                  parts.push(formatClock(match.solve_seconds));
+                }
+                parts.push(
+                  match.mistakes === 0 ? '0 mistakes' : `${match.mistakes} mistake${match.mistakes === 1 ? '' : 's'}`
+                );
+                return ` (${parts.join(' · ')})`;
+              })()}
             </span>
           )}
           {activeGame === 'crossword' && cwSolvedBy && (
@@ -1051,7 +1068,7 @@ export const PuzzlesView: React.FC<Props> = ({ members, onSolved }) => {
 
           {/* Right Column: Today's Solvers + Clues + Touch QWERTY Keyboard */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {!cwIsBonus && cwSolves.length > 0 && !cwCompleted && (
+            {!cwIsBonus && cwSolves.length > 0 && (
               <div
                 style={{
                   display: 'flex',
