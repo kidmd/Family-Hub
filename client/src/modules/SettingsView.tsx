@@ -16,9 +16,7 @@ import {
 import { api } from '../api';
 import { FamilyMember, GoogleStatus, PhotoStatus, Settings } from '../types';
 import {
-  getBritishAccent,
   getSavedVoiceName,
-  setBritishAccent,
   setSavedVoiceName,
   speakWithHubVoice,
 } from '../utils/speechVoice';
@@ -69,7 +67,6 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
   // Computer Voice
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState(() => getSavedVoiceName());
-  const [britishAccent, setBritishAccentState] = useState(() => getBritishAccent());
   const [cloudVoices, setCloudVoices] = useState<
     { name: string; languageCodes: string[]; ssmlGender: string }[]
   >([]);
@@ -443,21 +440,7 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             borderTop: '1px solid var(--border)',
           }}
         >
-          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <span style={{ fontSize: 13, fontWeight: 700 }}>🗣️ Hub Computer Voice</span>
-            <button
-              type="button"
-              className={`pill ${britishAccent ? 'active' : ''}`}
-              style={{ padding: '4px 12px', fontSize: 12 }}
-              onClick={() => {
-                const next = !britishAccent;
-                setBritishAccentState(next);
-                setBritishAccent(next);
-              }}
-            >
-              🇬🇧 British Accent: {britishAccent ? 'ON' : 'OFF'}
-            </button>
-          </div>
+          <span style={{ fontSize: 13, fontWeight: 700 }}>🗣️ Hub Computer Voice</span>
 
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <select
@@ -472,30 +455,23 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             >
               <option value="">Auto (Best Natural Browser Voice)</option>
               {(() => {
-                const filteredCloud = britishAccent
-                  ? cloudVoices.filter((v) => v.languageCodes.some((c) => c.toLowerCase() === 'en-gb'))
-                  : cloudVoices;
-                const gbCloud = filteredCloud.filter((v) => v.languageCodes.some((c) => c.toLowerCase() === 'en-gb'));
-                const usCloud = filteredCloud.filter((v) => v.languageCodes.some((c) => c.toLowerCase() === 'en-us'));
-                const otherCloud = filteredCloud.filter(
+                const gbCloud = cloudVoices.filter((v) => v.languageCodes.some((c) => c.toLowerCase() === 'en-gb'));
+                const usCloud = cloudVoices.filter((v) => v.languageCodes.some((c) => c.toLowerCase() === 'en-us'));
+                const otherCloud = cloudVoices.filter(
                   (v) => !v.languageCodes.some((c) => ['en-gb', 'en-us'].includes(c.toLowerCase()))
                 );
-                const sortedBrowser = [...voices]
-                  .filter((v) => !britishAccent || v.lang.toLowerCase() === 'en-gb' || /uk|british/i.test(v.name))
-                  .sort((a, b) => {
-                    const aEn = a.lang.toLowerCase().startsWith('en') ? 0 : 1;
-                    const bEn = b.lang.toLowerCase().startsWith('en') ? 0 : 1;
-                    if (aEn !== bEn) return aEn - bEn;
-                    return a.name.localeCompare(b.name);
-                  });
+                const sortedBrowser = [...voices].sort((a, b) => {
+                  const aEn = a.lang.toLowerCase().startsWith('en') ? 0 : 1;
+                  const bEn = b.lang.toLowerCase().startsWith('en') ? 0 : 1;
+                  if (aEn !== bEn) return aEn - bEn;
+                  return a.name.localeCompare(b.name);
+                });
                 return (
                   <>
                     {cloudVoices.length > 0 && (
                       <optgroup label="Google Cloud TTS — Quick Accent">
                         <option value="cloud:en-GB-auto">🇬🇧 Google Cloud — British Accent (Best Available)</option>
-                        {!britishAccent && (
-                          <option value="cloud:en-US-auto">🇺🇸 Google Cloud — US Accent (Best Available)</option>
-                        )}
+                        <option value="cloud:en-US-auto">🇺🇸 Google Cloud — US Accent (Best Available)</option>
                       </optgroup>
                     )}
                     {gbCloud.length > 0 && (
