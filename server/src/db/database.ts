@@ -241,6 +241,20 @@ export function initDatabase() {
       note TEXT DEFAULT '',
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS api_usage_monthly (
+      month_key TEXT PRIMARY KEY,
+      gemini_requests INTEGER NOT NULL DEFAULT 0,
+      gemini_input_tokens INTEGER NOT NULL DEFAULT 0,
+      gemini_output_tokens INTEGER NOT NULL DEFAULT 0,
+      gemini_search_calls INTEGER NOT NULL DEFAULT 0,
+      tts_requests INTEGER NOT NULL DEFAULT 0,
+      tts_chirp_chars INTEGER NOT NULL DEFAULT 0,
+      tts_neural_chars INTEGER NOT NULL DEFAULT 0,
+      tts_wavenet_chars INTEGER NOT NULL DEFAULT 0,
+      tts_standard_chars INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   try {

@@ -74,6 +74,26 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
   const [cloudJsonInput, setCloudJsonInput] = useState('');
   const [cloudSetupMsg, setCloudSetupMsg] = useState('');
   const [showCloudSetup, setShowCloudSetup] = useState(false);
+  const [usageSummary, setUsageSummary] = useState<{
+    monthKey: string;
+    geminiRequests: number;
+    geminiInputTokens: number;
+    geminiOutputTokens: number;
+    geminiSearchCalls: number;
+    ttsRequests: number;
+    ttsChirpChars: number;
+    ttsNeuralChars: number;
+    ttsWavenetChars: number;
+    ttsStandardChars: number;
+    totalTtsChars: number;
+    estimatedGeminiUsd: number;
+    estimatedTtsUsd: number;
+    estimatedTotalUsd: number;
+  } | null>(null);
+
+  const loadUsageSummary = () => {
+    api.get<typeof usageSummary>('/api/assistant/usage').then(setUsageSummary).catch(() => {});
+  };
 
   const loadCloudVoices = () => {
     api
@@ -109,6 +129,7 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
   useEffect(() => {
     api.get<GoogleStatus>('/api/google/status').then(setGoogleStatus).catch(() => {});
     api.get<PhotoStatus>('/api/photos').then(setPhotoStatus).catch(() => {});
+    loadUsageSummary();
     const port = window.location.port || '3000';
     api.get<{ url: string; qrDataUrl: string }>(`/api/companion-qr?port=${port}`).then(setQrInfo).catch(() => {});
   }, []);
@@ -617,6 +638,86 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                     Disconnect
                   </button>
                 )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Monthly Usage & Estimated Bill */}
+        <div
+          className="stack"
+          style={{
+            gap: 8,
+            paddingTop: 12,
+            borderTop: '1px solid var(--border)',
+          }}
+        >
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>
+              📊 Monthly Usage & Estimated Bill {usageSummary ? `(${usageSummary.monthKey})` : ''}
+            </span>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-sm" onClick={loadUsageSummary}>
+                <RefreshCw size={13} /> Refresh
+              </button>
+              <a
+                href="https://console.cloud.google.com/billing"
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-sm"
+                style={{ textDecoration: 'none' }}
+              >
+                Cloud Billing & Invoice ↗
+              </a>
+              <a
+                href="https://aistudio.google.com/spend"
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-sm"
+                style={{ textDecoration: 'none' }}
+              >
+                AI Studio Spend ↗
+              </a>
+            </div>
+          </div>
+
+          {usageSummary && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+              <div className="card" style={{ padding: '10px 12px', background: 'var(--bg)' }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+                  Estimated Hub Bill
+                </div>
+                <div style={{ fontSize: 22, fontWeight: 800, marginTop: 2, color: 'var(--success)' }}>
+                  ${usageSummary.estimatedTotalUsd.toFixed(usageSummary.estimatedTotalUsd > 0 && usageSummary.estimatedTotalUsd < 0.01 ? 4 : 2)}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Local estimate for {usageSummary.monthKey}
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: '10px 12px', background: 'var(--bg)' }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+                  Gemini API
+                </div>
+                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>
+                  {usageSummary.geminiRequests} reqs · {(usageSummary.geminiInputTokens + usageSummary.geminiOutputTokens).toLocaleString()} tokens
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Est. ${usageSummary.estimatedGeminiUsd.toFixed(4)}
+                  {usageSummary.geminiSearchCalls > 0 ? ` · ${usageSummary.geminiSearchCalls} searches` : ''}
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: '10px 12px', background: 'var(--bg)' }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+                  Google Cloud TTS
+                </div>
+                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>
+                  {usageSummary.totalTtsChars.toLocaleString()} chars ({usageSummary.ttsRequests} clips)
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Est. ${usageSummary.estimatedTtsUsd.toFixed(2)} (1M–4M/mo free tier)
+                </div>
               </div>
             </div>
           )}

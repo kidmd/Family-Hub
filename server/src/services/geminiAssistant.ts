@@ -1,5 +1,6 @@
 import { db, getSetting } from '../db/database.js';
 import { getGoogleStatus, pushCreateEventToGoogle } from './googleCalendar.js';
+import { recordGeminiUsage } from './usageTracker.js';
 
 export interface AssistantActionResult {
   type: string;
@@ -662,6 +663,11 @@ async function callGeminiWithFallback(
         }[];
       };
     }[];
+    usageMetadata?: {
+      promptTokenCount?: number;
+      candidatesTokenCount?: number;
+      totalTokenCount?: number;
+    };
   };
 }> {
   const candidates = Array.from(
@@ -698,18 +704,30 @@ async function callGeminiWithFallback(
         });
       }
       if (res.ok) {
+        const parsedJson = (await res.json()) as {
+          candidates?: {
+            content?: {
+              parts?: {
+                text?: string;
+                functionCall?: { name: string; args?: Record<string, unknown> };
+              }[];
+            };
+          }[];
+          usageMetadata?: {
+            promptTokenCount?: number;
+            candidatesTokenCount?: number;
+            totalTokenCount?: number;
+          };
+        };
+        const usedSearch = Array.isArray(body.tools) && body.tools.some((t: unknown) => Boolean((t as { google_search?: unknown })?.google_search));
+        recordGeminiUsage({
+          inputTokens: parsedJson.usageMetadata?.promptTokenCount,
+          outputTokens: parsedJson.usageMetadata?.candidatesTokenCount,
+          usedSearch,
+        });
         return {
           modelUsed: model,
-          json: (await res.json()) as {
-            candidates?: {
-              content?: {
-                parts?: {
-                  text?: string;
-                  functionCall?: { name: string; args?: Record<string, unknown> };
-                }[];
-              };
-            }[];
-          },
+          json: parsedJson,
         };
       }
       const errText = await res.text();

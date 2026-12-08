@@ -3,6 +3,7 @@ import { google } from 'googleapis';
 import { getSetting, setSetting } from '../db/database.js';
 import { processAssistantAudio, processAssistantMessage } from '../services/geminiAssistant.js';
 import { addSseClient, broadcastHubEvent } from '../services/hubEvents.js';
+import { getMonthlyUsageSummary, recordTtsUsage } from '../services/usageTracker.js';
 
 export const assistantRouter = Router();
 
@@ -167,6 +168,10 @@ assistantRouter.get('/assistant/tts-voices', async (_req, res) => {
   }
 });
 
+assistantRouter.get('/assistant/usage', (_req, res) => {
+  res.json(getMonthlyUsageSummary());
+});
+
 assistantRouter.post('/assistant/tts', async (req, res) => {
   const configured = Boolean(getSetting('google_tts_service_account_json', '').trim());
   if (!configured) return res.status(400).json({ error: 'Google Cloud TTS not configured' });
@@ -219,6 +224,7 @@ assistantRouter.post('/assistant/tts', async (req, res) => {
     if (!json.audioContent) {
       return res.status(502).json({ error: 'No audio returned from Google Cloud TTS' });
     }
+    recordTtsUsage({ voiceName: voiceSpec.name || rawVoice || 'Standard', charCount: text.length });
     res.json({ audioContent: json.audioContent, mimeType: 'audio/mp3' });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'TTS error' });
