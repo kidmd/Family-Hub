@@ -239,6 +239,33 @@ familyRouter.post('/countdowns', (req, res) => {
   res.status(201).json(db.prepare('SELECT * FROM countdowns WHERE id = ?').get(info.lastInsertRowid));
 });
 
+familyRouter.put('/countdowns/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const { title, target_date, icon, color, notes } = req.body;
+  if (title !== undefined && !String(title).trim()) {
+    return res.status(400).json({ error: 'Title cannot be empty' });
+  }
+  db.prepare(
+    `UPDATE countdowns
+     SET title = COALESCE(?, title),
+         target_date = COALESCE(?, target_date),
+         icon = COALESCE(?, icon),
+         color = COALESCE(?, color),
+         notes = COALESCE(?, notes)
+     WHERE id = ?`
+  ).run(
+    title !== undefined ? String(title).trim() : null,
+    target_date ?? null,
+    icon ?? null,
+    color ?? null,
+    notes ?? null,
+    id
+  );
+  const updated = db.prepare('SELECT * FROM countdowns WHERE id = ?').get(id);
+  if (!updated) return res.status(404).json({ error: 'Countdown not found' });
+  res.json(updated);
+});
+
 familyRouter.delete('/countdowns/:id', (req, res) => {
   db.prepare('DELETE FROM countdowns WHERE id = ?').run(Number(req.params.id));
   res.json({ ok: true });

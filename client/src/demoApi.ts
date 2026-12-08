@@ -868,6 +868,20 @@ export async function handleDemoRequest<T>(method: string, path: string, body?: 
   }
   if (cleanPath.startsWith('/api/countdowns/')) {
     const id = Number(cleanPath.split('/').pop());
+    if (m === 'PUT') {
+      const idx = s.countdowns.findIndex((x) => x.id === id);
+      if (idx >= 0) {
+        s.countdowns[idx] = {
+          ...s.countdowns[idx],
+          ...(b.title !== undefined ? { title: String(b.title) } : {}),
+          ...(b.target_date !== undefined ? { target_date: String(b.target_date) } : {}),
+          ...(b.icon !== undefined ? { icon: String(b.icon) } : {}),
+          ...(b.color !== undefined ? { color: String(b.color) } : {}),
+          ...(b.notes !== undefined ? { notes: String(b.notes) } : {}),
+        };
+        return s.countdowns[idx] as T;
+      }
+    }
     if (m === 'DELETE') {
       s.countdowns = s.countdowns.filter((x) => x.id !== id);
       return { ok: true } as T;
