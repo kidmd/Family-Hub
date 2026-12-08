@@ -29,7 +29,7 @@ export const CurrentWeatherModal: React.FC<Props> = ({ weather, fallbackLat, fal
     `https://embed.windy.com/embed.html?type=map&location=coordinates` +
     `&metricRain=${isCelsius ? 'mm' : 'in'}&metricTemp=${encodeURIComponent(`°${unitChar}`)}` +
     `&metricWind=${encodeURIComponent(windUnit)}&zoom=7&overlay=radar&product=radar&level=surface` +
-    `&lat=${lat}&lon=${lon}&detailLat=${lat}&detailLon=${lon}&marker=true`;
+    `&lat=${lat}&lon=${lon}`;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
