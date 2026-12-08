@@ -665,26 +665,38 @@ async function callGeminiWithFallback(
   };
 }> {
   const candidates = Array.from(
-    new Set([
-      primaryModel,
-      'gemini-flash-lite-latest',
-      'gemini-3.5-flash-lite',
-      'gemini-3.8-flash',
-      'gemini-flash-latest',
-    ])
+    new Set([primaryModel, 'gemini-flash-lite-latest', 'gemini-flash-latest'])
   );
 
   let lastErr = 'Gemini is temporarily busy.';
 
   for (const model of candidates) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const bodyWithFastConfig = {
+      ...body,
+      generationConfig: {
+        ...(typeof body.generationConfig === 'object' && body.generationConfig !== null
+          ? (body.generationConfig as Record<string, unknown>)
+          : {}),
+        thinkingConfig: { thinkingBudget: 0 },
+      },
+    };
     try {
-      const res = await fetch(endpoint, {
+      let res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify(bodyWithFastConfig),
         signal: AbortSignal.timeout(timeoutMs),
       });
+      if (res.status === 400) {
+        // Some model aliases may not support thinkingConfig; retry once without it
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      }
       if (res.ok) {
         return {
           modelUsed: model,
@@ -813,6 +825,19 @@ async function runGeminiConversation(
   };
 }
 
+function isLikelyInfoQuestion(prompt: string): boolean {
+  const lower = prompt.trim().toLowerCase();
+  const hasActionVerb =
+    /\b(add|put|buy|need|get|remind|timer|alarm|schedule|book|plan|pin|note|create|set|make)\b/.test(lower);
+  if (hasActionVerb) return false;
+  return (
+    lower.endsWith('?') ||
+    /^(what|who|when|where|why|how|is|are|was|were|do|does|did|can|could|will|would|tell me|check|look up)\b/.test(
+      lower
+    )
+  );
+}
+
 export async function processAssistantMessage(prompt: string): Promise<AssistantResponse> {
   const apiKey = getSetting('gemini_api_key', '').trim();
   const model = getSetting('gemini_model', 'gemini-flash-lite-latest').trim() || 'gemini-flash-lite-latest';
@@ -830,6 +855,44 @@ Use the live family context below to answer questions about today's schedule, di
 
 LIVE FAMILY CONTEXT:
 ${buildHubContext()}`;
+
+  // Fast single-pass path for informational questions (uses live Google Search grounding + family context in 1 round-trip)
+  if (isLikelyInfoQuestion(prompt)) {
+    const fastModel = model.includes('lite') ? model : 'gemini-flash-lite-latest';
+    try {
+      const { json } = await callGeminiWithFallback(
+        apiKey,
+        fastModel,
+        {
+          system_instruction: {
+            parts: [
+              {
+                text: `You are the warm, cheerful, family-friendly voice assistant inside "${getSetting('hub_name', 'Our Family Hub')}".
+Keep replies concise, friendly, and easy to hear read aloud in a kitchen (1-3 short sentences).
+Use live Google Search when needed for sports standings, scores, news, weather, or current facts, and use the live family context below for schedule, dinner, or Disney trip questions.
+
+LIVE FAMILY CONTEXT:
+${buildHubContext()}`,
+              },
+            ],
+          },
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          tools: [{ google_search: {} }],
+        },
+        7000
+      );
+      const reply = (json.candidates?.[0]?.content?.parts || [])
+        .filter((p) => p.text)
+        .map((p) => p.text!)
+        .join(' ')
+        .trim();
+      if (reply) {
+        return { reply, actions: [], usedGemini: true };
+      }
+    } catch {
+      // Fall through to standard multi-tool conversation if Google Search grounding isn't supported on this model
+    }
+  }
 
   try {
     return await runGeminiConversation(apiKey, model, systemInstruction, [{ text: prompt }]);
