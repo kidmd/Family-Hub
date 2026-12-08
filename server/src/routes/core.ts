@@ -3,7 +3,7 @@ import { db, getAllSettings, setSetting } from '../db/database.js';
 import { geocodeCity, getWeather } from '../services/weather.js';
 import { getCachedEnhancedPhotoPath, getOnThisDaySnapshot, listNasPhotosAsync, resolveNasPhotoPath, runOnThisDayScan } from '../services/photos.js';
 import { getCompanionQrInfo } from '../services/network.js';
-import { getSportsStatuses, invalidateSportsCache } from '../services/sports.js';
+import { expireStaleLiveBubbleHockeyGames, getSportsStatuses, invalidateSportsCache } from '../services/sports.js';
 import { broadcastHubEvent } from '../services/hubEvents.js';
 
 export const coreRouter = Router();
@@ -136,6 +136,7 @@ coreRouter.get('/sports', async (req, res) => {
 
 // --- Reinsvold Hockey League (Bubble Hockey Live & Last 5 Games) ---
 function getBubbleHockeyPayload() {
+  expireStaleLiveBubbleHockeyGames();
   const liveGame =
     db
       .prepare("SELECT * FROM bubble_hockey_games WHERE status = 'live' ORDER BY updated_at DESC, id DESC LIMIT 1")

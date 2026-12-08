@@ -1,4 +1,5 @@
 import { db } from '../db/database.js';
+import { broadcastHubEvent } from './hubEvents.js';
 
 export interface SportsTeamStatus {
   id: string;
@@ -30,6 +31,7 @@ interface EspnTeamConfig {
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const BUBBLE_HOCKEY_LIVE_TIMEOUT_MINUTES = 30;
 
 const ESPN_TEAMS: EspnTeamConfig[] = [
   {
@@ -377,8 +379,33 @@ export function invalidateSportsCache() {
   cachedSports = null;
 }
 
+/**
+ * Discard any live bubble hockey game that has not received an update within the timeout window
+ * (e.g., when the table is turned off mid-game without sending a final score).
+ */
+export function expireStaleLiveBubbleHockeyGames(): number {
+  try {
+    const result = db
+      .prepare(
+        `DELETE FROM bubble_hockey_games
+         WHERE status = 'live'
+           AND updated_at < datetime('now', ?)`
+      )
+      .run(`-${BUBBLE_HOCKEY_LIVE_TIMEOUT_MINUTES} minutes`);
+    const changes = Number(result.changes);
+    if (changes > 0) {
+      invalidateSportsCache();
+      broadcastHubEvent({ type: 'sports_update' });
+    }
+    return changes;
+  } catch {
+    return 0;
+  }
+}
+
 function getBubbleHockeyTeamStatus(): SportsTeamStatus | null {
   try {
+    expireStaleLiveBubbleHockeyGames();
     const live = db
       .prepare("SELECT * FROM bubble_hockey_games WHERE status = 'live' ORDER BY updated_at DESC, id DESC LIMIT 1")
       .get() as

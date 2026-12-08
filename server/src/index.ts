@@ -13,6 +13,7 @@ import { getGoogleStatus, syncGoogleEvents } from './services/googleCalendar.js'
 import { getLocalIpAddresses } from './services/network.js';
 import { runOnThisDayScan } from './services/photos.js';
 import { ensurePuzzlesForDate, formatDateKey, getTodayKey, prewarmMonthPuzzles } from './services/dailyPuzzles.js';
+import { expireStaleLiveBubbleHockeyGames } from './services/sports.js';
 
 initDatabase();
 
@@ -50,6 +51,7 @@ app.listen(PORT, '0.0.0.0', () => {
     console.log(`📱 Phone / Wall Display Wi-Fi URL: http://${ips[0]}:${PORT}`);
   }
   // Pre-warm "On This Day" NAS photo cache and today's puzzles in the background on startup
+  expireStaleLiveBubbleHockeyGames();
   runOnThisDayScan(false).catch(() => {});
   ensurePuzzlesForDate(getTodayKey()).catch((err) => console.error('Startup puzzle prep error:', err));
 });
@@ -68,6 +70,7 @@ let lastPhotoPrewarmDay = '';
 let lastPuzzlePrewarmMonth = '';
 
 setInterval(() => {
+  expireStaleLiveBubbleHockeyGames();
   const now = new Date();
   const hour = now.getHours();
   const minute = now.getMinutes();
