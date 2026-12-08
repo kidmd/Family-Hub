@@ -51,6 +51,7 @@ import { SettingsView } from './modules/SettingsView';
 import { ScreensaverOverlay } from './components/ScreensaverOverlay';
 import { VoiceAssistantModal } from './components/VoiceAssistantModal';
 import { CurrentWeatherModal } from './components/CurrentWeatherModal';
+import { speakWithHubVoice } from './utils/speechVoice';
 import { formatRemaining, getTimerRemainingSeconds, TimersModal } from './components/TimersModal';
 
 function playAlarmChime() {
@@ -370,14 +371,10 @@ export const App: React.FC = () => {
       if (!announcedTimersRef.current.has(rt.id)) {
         announcedTimersRef.current.add(rt.id);
         playAlarmChime();
-        if (localStorage.getItem('hub_speak_aloud') !== 'false' && 'speechSynthesis' in window) {
-          try {
-            const spoken =
-              rt.kind === 'reminder' ? `Reminder: ${rt.label}` : `Time's up! Your ${rt.label} is done!`;
-            window.speechSynthesis.speak(new SpeechSynthesisUtterance(spoken));
-          } catch {
-            // ignore
-          }
+        if (localStorage.getItem('hub_speak_aloud') !== 'false') {
+          const spoken =
+            rt.kind === 'reminder' ? `Reminder: ${rt.label}` : `Time's up! Your ${rt.label} is done!`;
+          speakWithHubVoice(spoken, { cancel: false });
         }
       }
     }

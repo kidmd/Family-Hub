@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Mic, MicOff, Send, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { api } from '../api';
+import { pickSpeechVoice } from '../utils/speechVoice';
 
 interface ActionItem {
   type: string;
@@ -102,30 +103,12 @@ export const VoiceAssistantModal: React.FC<Props> = ({
 
   if (!open) return null;
 
-  const pickNaturalVoice = (): SpeechSynthesisVoice | null => {
-    const list = voices.length > 0 ? voices : window.speechSynthesis.getVoices();
-    const english = list.filter((v) => v.lang.toLowerCase().startsWith('en'));
-    const preferredPatterns = [
-      /aria.*natural|jenny.*natural|emma.*natural|ava.*natural/i,
-      /natural/i,
-      /neural/i,
-      /google us english/i,
-      /google.*english/i,
-      /samantha|karen|moira/i,
-    ];
-    for (const pat of preferredPatterns) {
-      const found = english.find((v) => pat.test(v.name));
-      if (found) return found;
-    }
-    return english[0] || list[0] || null;
-  };
-
   const speakText = (text: string) => {
     if (!speakAloud || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
-      const best = pickNaturalVoice();
+      const best = pickSpeechVoice(voices);
       if (best) utter.voice = best;
       utter.rate = 1.0;
       utter.pitch = 1.02;

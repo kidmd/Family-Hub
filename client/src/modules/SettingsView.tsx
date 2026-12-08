@@ -11,9 +11,11 @@ import {
   Sparkles,
   Trash2,
   Users,
+  Volume2,
 } from 'lucide-react';
 import { api } from '../api';
 import { FamilyMember, GoogleStatus, PhotoStatus, Settings } from '../types';
+import { getSavedVoiceName, setSavedVoiceName, speakWithHubVoice } from '../utils/speechVoice';
 
 const COLOR_SWATCHES = [
   '#2563EB',
@@ -57,6 +59,18 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
 
   // Companion QR
   const [qrInfo, setQrInfo] = useState<{ url: string; qrDataUrl: string } | null>(null);
+
+  // Computer Voice
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedVoice, setSelectedVoice] = useState(() => getSavedVoiceName());
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const loadVoices = () => setVoices(window.speechSynthesis.getVoices());
+    loadVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
+    return () => window.speechSynthesis.removeEventListener?.('voiceschanged', loadVoices);
+  }, []);
 
   useEffect(() => {
     setForm(settings);
@@ -386,6 +400,58 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
           <button className="btn btn-gold" onClick={() => saveSettings()}>
             Save Gemini Settings
           </button>
+        </div>
+
+        <div
+          className="stack"
+          style={{
+            gap: 8,
+            paddingTop: 12,
+            borderTop: '1px solid var(--border)',
+          }}
+        >
+          <span style={{ fontSize: 13, fontWeight: 700 }}>🗣️ Hub Computer Voice</span>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <select
+              className="select"
+              style={{ flex: 1, minWidth: 220 }}
+              value={selectedVoice}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSelectedVoice(next);
+                setSavedVoiceName(next);
+              }}
+            >
+              <option value="">Auto (Best Natural English Voice)</option>
+              {[...voices]
+                .sort((a, b) => {
+                  const aEn = a.lang.toLowerCase().startsWith('en') ? 0 : 1;
+                  const bEn = b.lang.toLowerCase().startsWith('en') ? 0 : 1;
+                  if (aEn !== bEn) return aEn - bEn;
+                  return a.name.localeCompare(b.name);
+                })
+                .map((v) => (
+                  <option key={`${v.name}-${v.lang}`} value={v.name}>
+                    {v.name} ({v.lang})
+                  </option>
+                ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() =>
+                speakWithHubVoice('Hi! This is your Family Hub voice.', {
+                  voiceName: selectedVoice,
+                  force: true,
+                })
+              }
+            >
+              <Volume2 size={15} /> Test Voice
+            </button>
+          </div>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            Applies to Ask Gemini responses and timer/reminder announcements in this browser.
+          </span>
         </div>
       </div>
 
