@@ -33,6 +33,14 @@ const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const BUBBLE_HOCKEY_LIVE_TIMEOUT_MINUTES = 30;
 
+function formatGameDate(ms: number, includeTime = false): string {
+  const d = new Date(ms);
+  const datePart = d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  if (!includeTime) return datePart;
+  const timePart = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return `${datePart} · ${timePart}`;
+}
+
 const ESPN_TEAMS: EspnTeamConfig[] = [
   {
     id: 'nebraska-vb',
@@ -171,16 +179,12 @@ async function fetchIowaWild(): Promise<SportsTeamStatus | null> {
     const lastScore = lastRecent
       ? `${lastRecent.g.visiting_team_code} ${lastRecent.g.visiting_goal_count} – ${lastRecent.g.home_team_code} ${lastRecent.g.home_goal_count}`
       : undefined;
-    const lastDetail = lastRecent
-      ? new Date(lastRecent.ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
-      : undefined;
+    const lastDetail = lastRecent ? formatGameDate(lastRecent.ms) : undefined;
 
     const nextGame = nextUpcoming
       ? `${nextUpcoming.g.visiting_team_code} @ ${nextUpcoming.g.home_team_code}`
       : undefined;
-    const nextDetail = nextUpcoming
-      ? `${new Date(nextUpcoming.ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · ${nextUpcoming.g.game_status || ''}`.trim()
-      : undefined;
+    const nextDetail = nextUpcoming ? formatGameDate(nextUpcoming.ms, true) : undefined;
 
     const statusType: SportsTeamStatus['statusType'] = liveGame ? 'live' : nextUpcoming ? 'upcoming' : 'recent';
     return {
@@ -296,21 +300,10 @@ async function fetchEspnTeam(cfg: EspnTeamConfig): Promise<SportsTeamStatus | nu
       : undefined;
 
     const lastScore = lastRecentEv ? formatScoreLine(lastRecentEv.ev) : undefined;
-    const lastDetail = lastRecentEv
-      ? new Date(lastRecentEv.ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
-      : undefined;
+    const lastDetail = lastRecentEv ? formatGameDate(lastRecentEv.ms) : undefined;
 
     const nextGame = nextUpcomingEv ? nextUpcomingEv.ev.shortName || '' : undefined;
-    const nextDetail = nextUpcomingEv
-      ? nextUpcomingEv.ev.competitions?.[0]?.status?.type?.shortDetail ||
-        new Date(nextUpcomingEv.ms).toLocaleDateString([], {
-          weekday: 'short',
-          month: 'short',
-          day: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-        })
-      : undefined;
+    const nextDetail = nextUpcomingEv ? formatGameDate(nextUpcomingEv.ms, true) : undefined;
 
     const statusType: SportsTeamStatus['statusType'] = liveEv ? 'live' : nextUpcomingEv ? 'upcoming' : 'recent';
     const matchup = liveLine || nextGame || lastScore || '';
@@ -356,7 +349,7 @@ async function fetchNewsTeam(cfg: (typeof NEWS_TEAMS)[number]): Promise<SportsTe
     }
 
     const cleanTitle = title.replace(/\s+-\s+[^-]+$/, '').slice(0, 74);
-    const shortDate = new Date(pubMs).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    const shortDate = formatGameDate(pubMs);
     return {
       id: cfg.id,
       name: cfg.name,
