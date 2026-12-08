@@ -433,7 +433,13 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                         {puzzles.connections.solves && puzzles.connections.solves.length > 0 ? (
                           <span style={{ fontWeight: 700, color: '#2f6a28' }}>
                             🏆{' '}
-                            {puzzles.connections.solves
+                            {[...puzzles.connections.solves]
+                              .sort((a, b) => {
+                                const mA = a.mistakes ?? 0;
+                                const mB = b.mistakes ?? 0;
+                                if (mA !== mB) return mA - mB;
+                                return (a.solve_seconds ?? Number.MAX_SAFE_INTEGER) - (b.solve_seconds ?? Number.MAX_SAFE_INTEGER);
+                              })
                               .map((s) => {
                                 const parts: string[] = [];
                                 if (s.solve_seconds !== null && s.solve_seconds !== undefined) {
@@ -485,7 +491,13 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                         {puzzles.crossword.solves && puzzles.crossword.solves.length > 0 ? (
                           <span style={{ fontWeight: 700, color: '#2f6a28' }}>
                             🏆{' '}
-                            {puzzles.crossword.solves
+                            {[...puzzles.crossword.solves]
+                              .sort((a, b) => {
+                                const hA = a.hints_used ?? 0;
+                                const hB = b.hints_used ?? 0;
+                                if (hA !== hB) return hA - hB;
+                                return (a.solve_seconds ?? Number.MAX_SAFE_INTEGER) - (b.solve_seconds ?? Number.MAX_SAFE_INTEGER);
+                              })
                               .map((s) => {
                                 const parts: string[] = [];
                                 if (s.solve_seconds !== null && s.solve_seconds !== undefined) {
