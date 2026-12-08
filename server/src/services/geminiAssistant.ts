@@ -120,19 +120,25 @@ async function performLiveWebSearch(query: string): Promise<string> {
 
 async function performGroundedGeminiSearch(apiKey: string, model: string, query: string): Promise<string | null> {
   try {
-    const json = await callGeminiWithFallback(apiKey, model, {
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: `Use live Google Search to answer this query accurately and concisely (include exact standings, scores, rankings, or dates): ${query}`,
-            },
-          ],
-        },
-      ],
-      tools: [{ google_search: {} }],
-    });
+    const searchModel = model.includes('lite') ? model : 'gemini-flash-lite-latest';
+    const { json } = await callGeminiWithFallback(
+      apiKey,
+      searchModel,
+      {
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Use live Google Search to answer this query accurately and concisely (include exact standings, scores, rankings, or dates): ${query}`,
+              },
+            ],
+          },
+        ],
+        tools: [{ google_search: {} }],
+      },
+      10000
+    );
     const parts = json.candidates?.[0]?.content?.parts || [];
     const text = parts
       .filter((p) => p.text)
@@ -643,16 +649,20 @@ async function localFallback(prompt: string): Promise<AssistantResponse> {
 async function callGeminiWithFallback(
   apiKey: string,
   primaryModel: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  timeoutMs = 8000
 ): Promise<{
-  candidates?: {
-    content?: {
-      parts?: {
-        text?: string;
-        functionCall?: { name: string; args?: Record<string, unknown> };
-      }[];
-    };
-  }[];
+  modelUsed: string;
+  json: {
+    candidates?: {
+      content?: {
+        parts?: {
+          text?: string;
+          functionCall?: { name: string; args?: Record<string, unknown> };
+        }[];
+      };
+    }[];
+  };
 }> {
   const candidates = Array.from(
     new Set([
@@ -673,18 +683,21 @@ async function callGeminiWithFallback(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(7000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (res.ok) {
-        return (await res.json()) as {
-          candidates?: {
-            content?: {
-              parts?: {
-                text?: string;
-                functionCall?: { name: string; args?: Record<string, unknown> };
-              }[];
-            };
-          }[];
+        return {
+          modelUsed: model,
+          json: (await res.json()) as {
+            candidates?: {
+              content?: {
+                parts?: {
+                  text?: string;
+                  functionCall?: { name: string; args?: Record<string, unknown> };
+                }[];
+              };
+            }[];
+          },
         };
       }
       const errText = await res.text();
@@ -716,6 +729,7 @@ async function runGeminiConversation(
 ): Promise<AssistantResponse> {
   const contents: Record<string, unknown>[] = [{ role: 'user', parts: userParts }];
   const actions: AssistantActionResult[] = [];
+  let activeModel = model;
 
   for (let turn = 0; turn < 4; turn++) {
     const body = {
@@ -724,7 +738,8 @@ async function runGeminiConversation(
       tools: GEMINI_TOOLS,
     };
 
-    const json = await callGeminiWithFallback(apiKey, model, body);
+    const { json, modelUsed } = await callGeminiWithFallback(apiKey, activeModel, body);
+    activeModel = modelUsed;
     const modelContent = json.candidates?.[0]?.content;
     const parts = modelContent?.parts || [];
     const functionCalls = parts.filter((p) => p.functionCall?.name);
@@ -746,7 +761,7 @@ async function runGeminiConversation(
     for (const fc of functionCalls) {
       const name = fc.functionCall!.name;
       const args = fc.functionCall!.args || {};
-      const { action, toolOutput } = await executeToolCall(name, args, { apiKey, model });
+      const { action, toolOutput } = await executeToolCall(name, args, { apiKey, model: activeModel });
       if (action) actions.push(action);
       if (name === 'web_search') needsFollowup = true;
       functionResponses.push({
@@ -772,7 +787,7 @@ async function runGeminiConversation(
 
   // Final forced text turn (no tools) if Gemini kept calling web_search across all tool turns
   try {
-    const finalJson = await callGeminiWithFallback(apiKey, model, {
+    const { json: finalJson } = await callGeminiWithFallback(apiKey, activeModel, {
       system_instruction: { parts: [{ text: systemInstruction }] },
       contents,
     });
