@@ -15,7 +15,13 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { FamilyMember, GoogleStatus, PhotoStatus, Settings } from '../types';
-import { getSavedVoiceName, setSavedVoiceName, speakWithHubVoice } from '../utils/speechVoice';
+import {
+  getBritishAccent,
+  getSavedVoiceName,
+  setBritishAccent,
+  setSavedVoiceName,
+  speakWithHubVoice,
+} from '../utils/speechVoice';
 
 const COLOR_SWATCHES = [
   '#2563EB',
@@ -63,39 +69,21 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
   // Computer Voice
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoice, setSelectedVoice] = useState(() => getSavedVoiceName());
-  const [accentFilter, setAccentFilter] = useState<'all' | 'en-GB' | 'en-US'>('all');
+  const [britishAccent, setBritishAccentState] = useState(() => getBritishAccent());
   const [cloudVoices, setCloudVoices] = useState<
-    { name: string; languageCodes: string[]; ssmlGender: string }[]
+    { name: string; gender: 'female' | 'male'; style: string }[]
   >([]);
-  const [cloudTtsStatus, setCloudTtsStatus] = useState<{
-    loading: boolean;
-    needsEnableApi?: boolean;
-    enableUrl?: string;
-    error?: string;
-  }>({ loading: false });
 
   const loadCloudVoices = () => {
-    setCloudTtsStatus({ loading: true });
     api
       .get<{
         ok: boolean;
-        voices: { name: string; languageCodes: string[]; ssmlGender: string }[];
-        needsEnableApi?: boolean;
-        enableUrl?: string;
-        error?: string;
+        voices: { name: string; gender: 'female' | 'male'; style: string }[];
       }>('/api/assistant/tts-voices')
       .then((res) => {
         setCloudVoices(res.voices || []);
-        setCloudTtsStatus({
-          loading: false,
-          needsEnableApi: res.needsEnableApi,
-          enableUrl: res.enableUrl,
-          error: res.ok ? undefined : res.error,
-        });
       })
-      .catch(() => {
-        setCloudTtsStatus({ loading: false, error: 'Unable to load Google Cloud voices.' });
-      });
+      .catch(() => {});
   };
 
   useEffect(() => {
@@ -449,32 +437,18 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
         >
           <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <span style={{ fontSize: 13, fontWeight: 700 }}>🗣️ Hub Computer Voice</span>
-            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className={`pill ${accentFilter === 'all' ? 'active' : ''}`}
-                style={{ padding: '3px 10px', fontSize: 12 }}
-                onClick={() => setAccentFilter('all')}
-              >
-                All English
-              </button>
-              <button
-                type="button"
-                className={`pill ${accentFilter === 'en-GB' ? 'active' : ''}`}
-                style={{ padding: '3px 10px', fontSize: 12 }}
-                onClick={() => setAccentFilter('en-GB')}
-              >
-                🇬🇧 British Accent
-              </button>
-              <button
-                type="button"
-                className={`pill ${accentFilter === 'en-US' ? 'active' : ''}`}
-                style={{ padding: '3px 10px', fontSize: 12 }}
-                onClick={() => setAccentFilter('en-US')}
-              >
-                🇺🇸 US Accent
-              </button>
-            </div>
+            <button
+              type="button"
+              className={`pill ${britishAccent ? 'active' : ''}`}
+              style={{ padding: '4px 12px', fontSize: 12 }}
+              onClick={() => {
+                const next = !britishAccent;
+                setBritishAccentState(next);
+                setBritishAccent(next);
+              }}
+            >
+              🇬🇧 British Accent: {britishAccent ? 'ON' : 'OFF'}
+            </button>
           </div>
 
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -490,74 +464,28 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             >
               <option value="">Auto (Best Natural Browser Voice)</option>
               {cloudVoices.length > 0 && (
-                <optgroup label="Google Cloud TTS — Quick Accent">
-                  <option value="cloud:en-GB-auto">🇬🇧 Google Cloud — British Accent (Best Available)</option>
-                  <option value="cloud:en-US-auto">🇺🇸 Google Cloud — US Accent (Best Available)</option>
+                <optgroup label={`Google AI / Gemini Neural Voices (${cloudVoices.length})`}>
+                  {cloudVoices.map((v) => (
+                    <option key={`cloud:${v.name}`} value={`cloud:${v.name}`}>
+                      ✨ {v.name} — {v.style} ({v.gender})
+                    </option>
+                  ))}
                 </optgroup>
               )}
-
-              {(() => {
-                const matchesAccent = (lang: string) =>
-                  accentFilter === 'all' || lang.toLowerCase().startsWith(accentFilter.toLowerCase());
-                const gbCloud = cloudVoices.filter(
-                  (v) => v.languageCodes.some((c) => c.toLowerCase() === 'en-gb') && matchesAccent('en-GB')
-                );
-                const usCloud = cloudVoices.filter(
-                  (v) => v.languageCodes.some((c) => c.toLowerCase() === 'en-us') && matchesAccent('en-US')
-                );
-                const otherCloud = cloudVoices.filter(
-                  (v) =>
-                    !v.languageCodes.some((c) => ['en-gb', 'en-us'].includes(c.toLowerCase())) &&
-                    accentFilter === 'all'
-                );
-                const browserFiltered = [...voices]
-                  .filter((v) => matchesAccent(v.lang))
+              <optgroup label={`Browser / Windows Voices (${voices.length})`}>
+                {[...voices]
                   .sort((a, b) => {
                     const aEn = a.lang.toLowerCase().startsWith('en') ? 0 : 1;
                     const bEn = b.lang.toLowerCase().startsWith('en') ? 0 : 1;
                     if (aEn !== bEn) return aEn - bEn;
                     return a.name.localeCompare(b.name);
-                  });
-
-                return (
-                  <>
-                    {gbCloud.length > 0 && (
-                      <optgroup label={`Google Cloud TTS — British (${gbCloud.length})`}>
-                        {gbCloud.map((v) => (
-                          <option key={`cloud:${v.name}`} value={`cloud:${v.name}`}>
-                            🇬🇧 {v.name} ({v.ssmlGender.toLowerCase()})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {usCloud.length > 0 && (
-                      <optgroup label={`Google Cloud TTS — US (${usCloud.length})`}>
-                        {usCloud.map((v) => (
-                          <option key={`cloud:${v.name}`} value={`cloud:${v.name}`}>
-                            🇺🇸 {v.name} ({v.ssmlGender.toLowerCase()})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {otherCloud.length > 0 && (
-                      <optgroup label={`Google Cloud TTS — Other English (${otherCloud.length})`}>
-                        {otherCloud.map((v) => (
-                          <option key={`cloud:${v.name}`} value={`cloud:${v.name}`}>
-                            {v.name} ({v.languageCodes[0]}, {v.ssmlGender.toLowerCase()})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    <optgroup label={`Browser / Windows Voices (${browserFiltered.length})`}>
-                      {browserFiltered.map((v) => (
-                        <option key={`${v.name}-${v.lang}`} value={v.name}>
-                          {v.name} ({v.lang})
-                        </option>
-                      ))}
-                    </optgroup>
-                  </>
-                );
-              })()}
+                  })
+                  .map((v) => (
+                    <option key={`${v.name}-${v.lang}`} value={v.name}>
+                      {v.name} ({v.lang})
+                    </option>
+                  ))}
+              </optgroup>
             </select>
             <button
               type="button"
@@ -573,41 +501,8 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             </button>
           </div>
 
-          {cloudTtsStatus.needsEnableApi && (
-            <div
-              style={{
-                fontSize: 12,
-                padding: '8px 10px',
-                borderRadius: 10,
-                background: 'var(--surface-alt)',
-                border: '1px solid var(--border)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                flexWrap: 'wrap',
-              }}
-            >
-              <span>
-                To load all Google Cloud TTS voices, enable the{' '}
-                <a
-                  href={cloudTtsStatus.enableUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ color: 'var(--gold)', fontWeight: 700 }}
-                >
-                  Cloud Text-to-Speech API
-                </a>{' '}
-                on your Google Cloud project.
-              </span>
-              <button type="button" className="btn btn-sm" onClick={loadCloudVoices}>
-                <RefreshCw size={13} /> Retry
-              </button>
-            </div>
-          )}
-
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            Applies to Ask Gemini responses and timer/reminder announcements in this browser.
+            Applies to Ask Gemini responses and timer/reminder announcements in this browser. Toggle British Accent to give any Google AI or auto browser voice a warm British accent.
           </span>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { api } from '../api';
 
 export const VOICE_STORAGE_KEY = 'hub_voice_name';
+export const BRITISH_ACCENT_STORAGE_KEY = 'hub_british_accent';
 
 let activeCloudAudio: HTMLAudioElement | null = null;
 
@@ -16,6 +17,22 @@ export function setSavedVoiceName(name: string): void {
   try {
     if (name) localStorage.setItem(VOICE_STORAGE_KEY, name);
     else localStorage.removeItem(VOICE_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getBritishAccent(): boolean {
+  try {
+    return localStorage.getItem(BRITISH_ACCENT_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setBritishAccent(enabled: boolean): void {
+  try {
+    localStorage.setItem(BRITISH_ACCENT_STORAGE_KEY, enabled ? 'true' : 'false');
   } catch {
     // ignore storage errors
   }
@@ -57,7 +74,7 @@ export function pickSpeechVoice(
   }
 
   const english = list.filter((v) => v.lang.toLowerCase().startsWith('en'));
-  if (target.startsWith('cloud:en-GB')) {
+  if (getBritishAccent() || target.startsWith('cloud:en-GB')) {
     const uk = english.find((v) => v.lang.toLowerCase() === 'en-gb' || /uk|british/i.test(v.name));
     if (uk) return uk;
   }
@@ -115,12 +132,14 @@ export async function speakWithHubVoice(
   if (chosenVoice.startsWith('cloud:')) {
     const cloudVoice = chosenVoice.slice('cloud:'.length);
     try {
-      const res = await api.post<{ audioContent: string }>('/api/assistant/tts', {
+      const res = await api.post<{ audioContent: string; mimeType?: string }>('/api/assistant/tts', {
         text: clean,
         voiceName: cloudVoice,
+        britishAccent: getBritishAccent(),
       });
       if (res?.audioContent) {
-        const audio = new Audio(`data:audio/mp3;base64,${res.audioContent}`);
+        const mime = res.mimeType || 'audio/wav';
+        const audio = new Audio(`data:${mime};base64,${res.audioContent}`);
         activeCloudAudio = audio;
         audio.onended = () => {
           if (activeCloudAudio === audio) activeCloudAudio = null;
