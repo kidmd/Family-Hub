@@ -160,7 +160,7 @@ assistantRouter.post('/assistant/tts', async (req, res) => {
           },
         },
       }),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(20000),
     });
 
     if (!ttsRes.ok) {
