@@ -118,13 +118,45 @@ async function performLiveWebSearch(query: string): Promise<string> {
   return results.length > 0 ? results.join('\n') : 'No live search results found for that query.';
 }
 
+async function performGroundedGeminiSearch(apiKey: string, model: string, query: string): Promise<string | null> {
+  try {
+    const json = await callGeminiWithFallback(apiKey, model, {
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: `Use live Google Search to answer this query accurately and concisely (include exact standings, scores, rankings, or dates): ${query}`,
+            },
+          ],
+        },
+      ],
+      tools: [{ google_search: {} }],
+    });
+    const parts = json.candidates?.[0]?.content?.parts || [];
+    const text = parts
+      .filter((p) => p.text)
+      .map((p) => p.text!)
+      .join(' ')
+      .trim();
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
 async function executeToolCall(
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  geminiConfig?: { apiKey: string; model: string }
 ): Promise<{ action?: AssistantActionResult; toolOutput: Record<string, unknown> }> {
   if (name === 'web_search') {
     const q = String(args.query || '').trim();
-    const summary = q ? await performLiveWebSearch(q) : 'Empty query';
+    if (!q) return { toolOutput: { query: q, results: 'Empty query' } };
+    const grounded = geminiConfig
+      ? await performGroundedGeminiSearch(geminiConfig.apiKey, geminiConfig.model, q)
+      : null;
+    const summary = grounded || (await performLiveWebSearch(q));
     return {
       toolOutput: { query: q, results: summary },
     };
@@ -685,7 +717,7 @@ async function runGeminiConversation(
   const contents: Record<string, unknown>[] = [{ role: 'user', parts: userParts }];
   const actions: AssistantActionResult[] = [];
 
-  for (let turn = 0; turn < 2; turn++) {
+  for (let turn = 0; turn < 4; turn++) {
     const body = {
       system_instruction: { parts: [{ text: systemInstruction }] },
       contents,
@@ -702,7 +734,7 @@ async function runGeminiConversation(
       return {
         reply:
           texts.join(' ').trim() ||
-          (actions.length > 0 ? `All set! ${actions.map((a) => a.summary).join('. ')}.` : 'Done!'),
+          (actions.length > 0 ? `All set! ${actions.map((a) => a.summary).join('. ')}.` : 'Sorry, I could not find an answer to that.'),
         actions,
         usedGemini: true,
       };
@@ -714,7 +746,7 @@ async function runGeminiConversation(
     for (const fc of functionCalls) {
       const name = fc.functionCall!.name;
       const args = fc.functionCall!.args || {};
-      const { action, toolOutput } = await executeToolCall(name, args);
+      const { action, toolOutput } = await executeToolCall(name, args, { apiKey, model });
       if (action) actions.push(action);
       if (name === 'web_search') needsFollowup = true;
       functionResponses.push({
@@ -738,8 +770,29 @@ async function runGeminiConversation(
     contents.push({ role: 'user', parts: functionResponses });
   }
 
+  // Final forced text turn (no tools) if Gemini kept calling web_search across all tool turns
+  try {
+    const finalJson = await callGeminiWithFallback(apiKey, model, {
+      system_instruction: { parts: [{ text: systemInstruction }] },
+      contents,
+    });
+    const finalText = (finalJson.candidates?.[0]?.content?.parts || [])
+      .filter((p) => p.text)
+      .map((p) => p.text!)
+      .join(' ')
+      .trim();
+    if (finalText) {
+      return { reply: finalText, actions, usedGemini: true };
+    }
+  } catch {
+    // ignore final fallback error
+  }
+
   return {
-    reply: actions.length > 0 ? `All set! ${actions.map((a) => a.summary).join('. ')}.` : 'Done!',
+    reply:
+      actions.length > 0
+        ? `All set! ${actions.map((a) => a.summary).join('. ')}.`
+        : 'Sorry, I could not find an answer to that.',
     actions,
     usedGemini: true,
   };
