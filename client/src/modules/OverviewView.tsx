@@ -66,12 +66,7 @@ export const OverviewView: React.FC<Props> = ({
   const [cdDate, setCdDate] = useState('');
   const [cdIcon, setCdIcon] = useState('🎉');
   const [addingCd, setAddingCd] = useState(false);
-  const [editingLead, setEditingLead] = useState(false);
-  const [editCdTitle, setEditCdTitle] = useState('');
-  const [editCdDate, setEditCdDate] = useState('');
-  const [editCdEndDate, setEditCdEndDate] = useState('');
-  const [editCdIcon, setEditCdIcon] = useState('🎉');
-  const [editCdTarget, setEditCdTarget] = useState<{ id?: number; tripId?: number; isDisneyTrip?: boolean } | null>(null);
+  const [manageCdOpen, setManageCdOpen] = useState(false);
   const [selectedWeatherDay, setSelectedWeatherDay] = useState<WeatherDay | null>(null);
 
   const today = todayIso();
@@ -100,27 +95,6 @@ export const OverviewView: React.FC<Props> = ({
     setCdTitle('');
     setCdDate('');
     setAddingCd(false);
-    onRefresh();
-  };
-
-  const saveEditCountdown = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editCdTarget || !editCdTitle.trim() || !editCdDate) return;
-    if (editCdTarget.isDisneyTrip && editCdTarget.tripId) {
-      await api.put(`/api/disney/trips/${editCdTarget.tripId}`, {
-        name: editCdTitle.trim(),
-        start_date: editCdDate,
-        end_date: editCdEndDate || editCdDate,
-      });
-    } else if (editCdTarget.id) {
-      await api.put(`/api/countdowns/${editCdTarget.id}`, {
-        title: editCdTitle.trim(),
-        target_date: editCdDate,
-        icon: editCdIcon,
-      });
-    }
-    setEditingLead(false);
-    setEditCdTarget(null);
     onRefresh();
   };
 
@@ -199,47 +173,9 @@ export const OverviewView: React.FC<Props> = ({
                     >
                       {lead.isDisneyTrip ? 'Next Disney Adventure' : 'Next Family Countdown'}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <h2 style={{ margin: '4px 0 4px', fontFamily: 'var(--font-display)', fontSize: 24 }}>
-                        {lead.icon} {lead.title}
-                      </h2>
-                      <button
-                        type="button"
-                        title="Edit countdown"
-                        aria-label="Edit countdown"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (editingLead) {
-                            setEditingLead(false);
-                            setEditCdTarget(null);
-                          } else {
-                            setAddingCd(false);
-                            setEditCdIcon(lead.icon);
-                            setEditCdTitle(lead.title);
-                            setEditCdDate(lead.targetDate);
-                            setEditCdEndDate(lead.endDate || '');
-                            setEditCdTarget({ id: lead.id, tripId: lead.tripId, isDisneyTrip: lead.isDisneyTrip });
-                            setEditingLead(true);
-                          }
-                        }}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          width: 26,
-                          height: 26,
-                          borderRadius: 999,
-                          border: '1px solid rgba(246, 220, 149, 0.4)',
-                          background: editingLead ? 'rgba(246, 220, 149, 0.28)' : 'rgba(255, 255, 255, 0.1)',
-                          color: '#f6dc95',
-                          cursor: 'pointer',
-                          padding: 0,
-                          flexShrink: 0,
-                        }}
-                      >
-                        <Pencil size={13} />
-                      </button>
-                    </div>
+                    <h2 style={{ margin: '4px 0 4px', fontFamily: 'var(--font-display)', fontSize: 24 }}>
+                      {lead.icon} {lead.title}
+                    </h2>
                     <div style={{ fontSize: 13, opacity: 0.85 }}>{lead.subtitle}</div>
                   </div>
                   <div className="row" style={{ gap: 14, flexShrink: 0 }}>
@@ -334,88 +270,51 @@ export const OverviewView: React.FC<Props> = ({
                   </div>
                 ))}
 
-                <button
-                  type="button"
-                  onClick={() => setAddingCd((v) => !v)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    padding: '6px 12px',
-                    borderRadius: 999,
-                    background: 'rgba(246, 220, 149, 0.2)',
-                    border: '1px dashed rgba(246, 220, 149, 0.65)',
-                    color: '#f6dc95',
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    marginLeft: 'auto',
-                  }}
-                >
-                  <Plus size={14} /> {addingCd ? 'Close' : 'Add Countdown'}
-                </button>
-              </div>
-
-              {editingLead && editCdTarget && (
-                <form
-                  onSubmit={saveEditCountdown}
-                  className="row"
-                  style={{
-                    flexWrap: 'wrap',
-                    gap: 8,
-                    background: 'rgba(0, 0, 0, 0.24)',
-                    padding: 10,
-                    borderRadius: 14,
-                  }}
-                >
-                  {!editCdTarget.isDisneyTrip && (
-                    <input
-                      className="input"
-                      style={{ width: 50, minHeight: 38, textAlign: 'center', padding: 4, background: '#faf6ec', color: '#231f1a' }}
-                      value={editCdIcon}
-                      onChange={(e) => setEditCdIcon(e.target.value)}
-                    />
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
+                  {(activeTrip || countdowns.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => setManageCdOpen(true)}
+                      title="Edit or delete countdowns"
+                      aria-label="Edit countdowns"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: 28,
+                        height: 28,
+                        borderRadius: 999,
+                        background: 'rgba(255, 255, 255, 0.12)',
+                        border: '1px solid rgba(246, 220, 149, 0.45)',
+                        color: '#f6dc95',
+                        cursor: 'pointer',
+                        padding: 0,
+                      }}
+                    >
+                      <Pencil size={13} />
+                    </button>
                   )}
-                  <input
-                    className="input"
-                    style={{ flex: 1, minWidth: 150, minHeight: 38, background: '#faf6ec', color: '#231f1a' }}
-                    value={editCdTitle}
-                    onChange={(e) => setEditCdTitle(e.target.value)}
-                    required
-                  />
-                  <input
-                    className="input"
-                    type="date"
-                    style={{ width: 150, minHeight: 38, background: '#faf6ec', color: '#231f1a' }}
-                    value={editCdDate}
-                    onChange={(e) => setEditCdDate(e.target.value)}
-                    required
-                  />
-                  {editCdTarget.isDisneyTrip && (
-                    <input
-                      className="input"
-                      type="date"
-                      style={{ width: 150, minHeight: 38, background: '#faf6ec', color: '#231f1a' }}
-                      value={editCdEndDate}
-                      onChange={(e) => setEditCdEndDate(e.target.value)}
-                      title="End date"
-                    />
-                  )}
-                  <button type="submit" className="btn btn-sm btn-gold">
-                    Save
-                  </button>
                   <button
                     type="button"
-                    className="btn btn-sm"
-                    onClick={() => {
-                      setEditingLead(false);
-                      setEditCdTarget(null);
+                    onClick={() => setAddingCd((v) => !v)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '6px 12px',
+                      borderRadius: 999,
+                      background: 'rgba(246, 220, 149, 0.2)',
+                      border: '1px dashed rgba(246, 220, 149, 0.65)',
+                      color: '#f6dc95',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: 'pointer',
                     }}
                   >
-                    Cancel
+                    <Plus size={14} /> {addingCd ? 'Close' : 'Add Countdown'}
                   </button>
-                </form>
-              )}
+                </div>
+              </div>
 
               {addingCd && (
                 <form
@@ -886,6 +785,199 @@ export const OverviewView: React.FC<Props> = ({
           </div>
         </div>
       )}
+
+      {/* Manage All Countdowns Modal */}
+      {manageCdOpen && (
+        <div className="modal-backdrop" onClick={() => setManageCdOpen(false)}>
+          <div className="modal stack" style={{ maxWidth: 620, width: '94vw' }} onClick={(e) => e.stopPropagation()}>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--gold)', textTransform: 'uppercase' }}>
+                  Family Countdowns
+                </div>
+                <h3 style={{ margin: '2px 0 0', fontFamily: 'var(--font-display)', fontSize: 22 }}>
+                  Edit or Delete Countdowns
+                </h3>
+              </div>
+              <button type="button" className="btn btn-sm" onClick={() => setManageCdOpen(false)} aria-label="Close">
+                <X size={16} />
+              </button>
+            </div>
+
+            {!activeTrip && countdowns.length === 0 ? (
+              <p className="muted" style={{ margin: 0 }}>
+                No countdowns yet. Use “Add Countdown” to create one!
+              </p>
+            ) : (
+              <div className="stack" style={{ gap: 10 }}>
+                {activeTrip && (
+                  <CountdownEditRow
+                    key={`trip-${activeTrip.id}`}
+                    initialIcon="🏰"
+                    initialTitle={activeTrip.name}
+                    initialDate={activeTrip.start_date}
+                    initialEndDate={activeTrip.end_date}
+                    isDisneyTrip
+                    onSave={async ({ title, date, endDate }) => {
+                      await api.put(`/api/disney/trips/${activeTrip.id}`, {
+                        name: title,
+                        start_date: date,
+                        end_date: endDate || date,
+                      });
+                      onRefresh();
+                    }}
+                    onDelete={async () => {
+                      await api.del(`/api/disney/trips/${activeTrip.id}`);
+                      onRefresh();
+                    }}
+                  />
+                )}
+
+                {countdowns.map((c) => (
+                  <CountdownEditRow
+                    key={`cd-${c.id}`}
+                    initialIcon={c.icon || '✨'}
+                    initialTitle={c.title}
+                    initialDate={c.target_date}
+                    onSave={async ({ icon, title, date }) => {
+                      await api.put(`/api/countdowns/${c.id}`, {
+                        icon,
+                        title,
+                        target_date: date,
+                      });
+                      onRefresh();
+                    }}
+                    onDelete={async () => {
+                      await api.del(`/api/countdowns/${c.id}`);
+                      onRefresh();
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
+  );
+};
+
+interface CountdownEditRowProps {
+  initialIcon: string;
+  initialTitle: string;
+  initialDate: string;
+  initialEndDate?: string;
+  isDisneyTrip?: boolean;
+  onSave: (vals: { icon: string; title: string; date: string; endDate?: string }) => Promise<void>;
+  onDelete: () => Promise<void>;
+}
+
+const CountdownEditRow: React.FC<CountdownEditRowProps> = ({
+  initialIcon,
+  initialTitle,
+  initialDate,
+  initialEndDate,
+  isDisneyTrip,
+  onSave,
+  onDelete,
+}) => {
+  const [icon, setIcon] = useState(initialIcon);
+  const [title, setTitle] = useState(initialTitle);
+  const [date, setDate] = useState(initialDate);
+  const [endDate, setEndDate] = useState(initialEndDate || '');
+  const [busy, setBusy] = useState(false);
+
+  const dirty =
+    icon !== initialIcon ||
+    title !== initialTitle ||
+    date !== initialDate ||
+    (isDisneyTrip && endDate !== (initialEndDate || ''));
+
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!title.trim() || !date || busy) return;
+        setBusy(true);
+        try {
+          await onSave({ icon: icon || '✨', title: title.trim(), date, endDate });
+        } finally {
+          setBusy(false);
+        }
+      }}
+      className="row"
+      style={{
+        flexWrap: 'wrap',
+        gap: 8,
+        padding: 10,
+        borderRadius: 12,
+        background: 'var(--bg)',
+        border: '1px solid var(--border)',
+      }}
+    >
+      {isDisneyTrip ? (
+        <span style={{ fontSize: 20, width: 42, textAlign: 'center' }} title="Disney Trip">
+          🏰
+        </span>
+      ) : (
+        <input
+          className="input"
+          style={{ width: 46, minHeight: 36, textAlign: 'center', padding: 4 }}
+          value={icon}
+          onChange={(e) => setIcon(e.target.value)}
+          aria-label="Countdown icon"
+        />
+      )}
+      <input
+        className="input"
+        style={{ flex: 1, minWidth: 150, minHeight: 36 }}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        required
+        aria-label="Countdown title"
+      />
+      <input
+        className="input"
+        type="date"
+        style={{ width: 145, minHeight: 36 }}
+        value={date}
+        onChange={(e) => setDate(e.target.value)}
+        required
+        aria-label="Countdown date"
+      />
+      {isDisneyTrip && (
+        <input
+          className="input"
+          type="date"
+          style={{ width: 145, minHeight: 36 }}
+          value={endDate}
+          onChange={(e) => setEndDate(e.target.value)}
+          title="Trip end date"
+          aria-label="Trip end date"
+        />
+      )}
+      <button type="submit" className={`btn btn-sm ${dirty ? 'btn-gold' : ''}`} disabled={!dirty || busy}>
+        {busy ? 'Saving…' : 'Save'}
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm"
+        disabled={busy}
+        title="Delete countdown"
+        aria-label="Delete countdown"
+        onClick={async () => {
+          if (busy) return;
+          setBusy(true);
+          try {
+            await onDelete();
+          } finally {
+            setBusy(false);
+          }
+        }}
+        style={{ color: '#c53030' }}
+      >
+        <Trash2 size={14} />
+      </button>
+    </form>
   );
 };
