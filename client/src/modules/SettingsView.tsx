@@ -71,17 +71,25 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
   const [selectedVoice, setSelectedVoice] = useState(() => getSavedVoiceName());
   const [britishAccent, setBritishAccentState] = useState(() => getBritishAccent());
   const [cloudVoices, setCloudVoices] = useState<
-    { name: string; gender: 'female' | 'male'; style: string }[]
+    { name: string; languageCodes: string[]; ssmlGender: string }[]
   >([]);
+  const [cloudConfigured, setCloudConfigured] = useState(false);
+  const [cloudJsonInput, setCloudJsonInput] = useState('');
+  const [cloudSetupMsg, setCloudSetupMsg] = useState('');
+  const [showCloudSetup, setShowCloudSetup] = useState(false);
 
   const loadCloudVoices = () => {
     api
       .get<{
         ok: boolean;
-        voices: { name: string; gender: 'female' | 'male'; style: string }[];
+        configured?: boolean;
+        voices: { name: string; languageCodes: string[]; ssmlGender: string }[];
+        error?: string;
       }>('/api/assistant/tts-voices')
       .then((res) => {
+        setCloudConfigured(Boolean(res.configured));
         setCloudVoices(res.voices || []);
+        if (res.error) setCloudSetupMsg(res.error);
       })
       .catch(() => {});
   };
@@ -463,29 +471,70 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
               }}
             >
               <option value="">Auto (Best Natural Browser Voice)</option>
-              {cloudVoices.length > 0 && (
-                <optgroup label={`Google AI / Gemini Neural Voices (${cloudVoices.length})`}>
-                  {cloudVoices.map((v) => (
-                    <option key={`cloud:${v.name}`} value={`cloud:${v.name}`}>
-                      ✨ {v.name} — {v.style} ({v.gender})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              <optgroup label={`Browser / Windows Voices (${voices.length})`}>
-                {[...voices]
+              {(() => {
+                const filteredCloud = britishAccent
+                  ? cloudVoices.filter((v) => v.languageCodes.some((c) => c.toLowerCase() === 'en-gb'))
+                  : cloudVoices;
+                const gbCloud = filteredCloud.filter((v) => v.languageCodes.some((c) => c.toLowerCase() === 'en-gb'));
+                const usCloud = filteredCloud.filter((v) => v.languageCodes.some((c) => c.toLowerCase() === 'en-us'));
+                const otherCloud = filteredCloud.filter(
+                  (v) => !v.languageCodes.some((c) => ['en-gb', 'en-us'].includes(c.toLowerCase()))
+                );
+                const sortedBrowser = [...voices]
+                  .filter((v) => !britishAccent || v.lang.toLowerCase() === 'en-gb' || /uk|british/i.test(v.name))
                   .sort((a, b) => {
                     const aEn = a.lang.toLowerCase().startsWith('en') ? 0 : 1;
                     const bEn = b.lang.toLowerCase().startsWith('en') ? 0 : 1;
                     if (aEn !== bEn) return aEn - bEn;
                     return a.name.localeCompare(b.name);
-                  })
-                  .map((v) => (
-                    <option key={`${v.name}-${v.lang}`} value={v.name}>
-                      {v.name} ({v.lang})
-                    </option>
-                  ))}
-              </optgroup>
+                  });
+                return (
+                  <>
+                    {cloudVoices.length > 0 && (
+                      <optgroup label="Google Cloud TTS — Quick Accent">
+                        <option value="cloud:en-GB-auto">🇬🇧 Google Cloud — British Accent (Best Available)</option>
+                        {!britishAccent && (
+                          <option value="cloud:en-US-auto">🇺🇸 Google Cloud — US Accent (Best Available)</option>
+                        )}
+                      </optgroup>
+                    )}
+                    {gbCloud.length > 0 && (
+                      <optgroup label={`Google Cloud TTS — British (${gbCloud.length})`}>
+                        {gbCloud.map((v) => (
+                          <option key={`cloud:${v.name}`} value={`cloud:${v.name}`}>
+                            🇬🇧 {v.name} ({v.ssmlGender.toLowerCase()})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {usCloud.length > 0 && (
+                      <optgroup label={`Google Cloud TTS — US (${usCloud.length})`}>
+                        {usCloud.map((v) => (
+                          <option key={`cloud:${v.name}`} value={`cloud:${v.name}`}>
+                            🇺🇸 {v.name} ({v.ssmlGender.toLowerCase()})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {otherCloud.length > 0 && (
+                      <optgroup label={`Google Cloud TTS — Other English (${otherCloud.length})`}>
+                        {otherCloud.map((v) => (
+                          <option key={`cloud:${v.name}`} value={`cloud:${v.name}`}>
+                            {v.name} ({v.languageCodes[0]}, {v.ssmlGender.toLowerCase()})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    <optgroup label={`Browser / Windows Voices (${sortedBrowser.length})`}>
+                      {sortedBrowser.map((v) => (
+                        <option key={`${v.name}-${v.lang}`} value={v.name}>
+                          {v.name} ({v.lang})
+                        </option>
+                      ))}
+                    </optgroup>
+                  </>
+                );
+              })()}
             </select>
             <button
               type="button"
@@ -501,9 +550,100 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             </button>
           </div>
 
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            Applies to Ask Gemini responses and timer/reminder announcements in this browser. Toggle British Accent to give any Google AI or auto browser voice a warm British accent.
-          </span>
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {cloudConfigured && cloudVoices.length > 0
+                ? `● Google Cloud TTS connected (${cloudVoices.length} English voices · 1M chars/mo free)`
+                : 'Connect a Google Cloud Service Account JSON to unlock fast Chirp 3 HD, Neural2 & WaveNet voices.'}
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setShowCloudSetup((s) => !s)}
+            >
+              {showCloudSetup ? 'Hide Cloud TTS Setup' : cloudConfigured ? 'Manage Cloud TTS Key' : 'Connect Google Cloud TTS'}
+            </button>
+          </div>
+
+          {showCloudSetup && (
+            <div
+              className="stack"
+              style={{
+                gap: 8,
+                padding: 10,
+                borderRadius: 12,
+                background: 'var(--bg)',
+                border: '1px solid var(--border)',
+              }}
+            >
+              <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ fontSize: 12, fontWeight: 700 }}>Google Cloud Service Account JSON</span>
+                <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                  Upload .json File
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      file.text().then((txt) => setCloudJsonInput(txt));
+                    }}
+                  />
+                </label>
+              </div>
+              <textarea
+                className="input"
+                rows={4}
+                placeholder='Paste your Google Cloud Service Account JSON here ({"type": "service_account", ...})'
+                value={cloudJsonInput}
+                onChange={(e) => setCloudJsonInput(e.target.value)}
+                style={{ fontFamily: 'monospace', fontSize: 11.5 }}
+              />
+              {cloudSetupMsg && (
+                <span style={{ fontSize: 12, color: cloudVoices.length > 0 ? 'var(--success)' : '#c53030' }}>
+                  {cloudSetupMsg}
+                </span>
+              )}
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-gold"
+                  onClick={async () => {
+                    setCloudSetupMsg('');
+                    try {
+                      const res = await api.post<{ ok: boolean; voices: { name: string; languageCodes: string[]; ssmlGender: string }[] }>(
+                        '/api/assistant/tts-credentials',
+                        { serviceAccountJson: cloudJsonInput }
+                      );
+                      setCloudConfigured(true);
+                      setCloudVoices(res.voices || []);
+                      setCloudJsonInput('');
+                      setCloudSetupMsg(`Connected! Loaded ${res.voices?.length || 0} Google Cloud TTS voices.`);
+                    } catch (err) {
+                      setCloudSetupMsg(err instanceof Error ? err.message : 'Failed to connect Google Cloud TTS');
+                    }
+                  }}
+                >
+                  Save & Load Voices
+                </button>
+                {cloudConfigured && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      await api.post('/api/assistant/tts-credentials', { serviceAccountJson: '' });
+                      setCloudConfigured(false);
+                      setCloudVoices([]);
+                      setCloudSetupMsg('Disconnected Google Cloud TTS.');
+                    }}
+                  >
+                    Disconnect
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

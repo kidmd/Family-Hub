@@ -11,8 +11,8 @@ export const coreRouter = Router();
 // --- Settings ---
 coreRouter.get('/settings', (_req, res) => {
   const all = getAllSettings();
-  // Never leak raw OAuth token JSON to client
-  const { google_tokens_json: _tokens, ...safe } = all;
+  // Never leak raw OAuth token or service account JSON to client
+  const { google_tokens_json: _tokens, google_tts_service_account_json: _sa, ...safe } = all;
   res.json(safe);
 });
 
@@ -21,13 +21,13 @@ coreRouter.put('/settings', (req, res) => {
   if (!updates || typeof updates !== 'object') {
     return res.status(400).json({ error: 'Invalid settings payload' });
   }
-  const blocked = new Set(['google_tokens_json']);
+  const blocked = new Set(['google_tokens_json', 'google_tts_service_account_json']);
   for (const [k, v] of Object.entries(updates)) {
     if (blocked.has(k)) continue;
     setSetting(k, String(v ?? ''));
   }
   const all = getAllSettings();
-  const { google_tokens_json: _tokens, ...safe } = all;
+  const { google_tokens_json: _tokens, google_tts_service_account_json: _sa, ...safe } = all;
   res.json(safe);
 });
 

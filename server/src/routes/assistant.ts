@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { getSetting } from '../db/database.js';
+import { google } from 'googleapis';
+import { getSetting, setSetting } from '../db/database.js';
 import { processAssistantAudio, processAssistantMessage } from '../services/geminiAssistant.js';
 import { addSseClient, broadcastHubEvent } from '../services/hubEvents.js';
 
@@ -53,144 +54,172 @@ assistantRouter.post('/assistant/ask-audio', async (req, res) => {
   }
 });
 
-interface GeminiTtsVoice {
+interface CloudTtsVoice {
   name: string;
-  gender: 'female' | 'male';
-  style: string;
+  languageCodes: string[];
+  ssmlGender: string;
 }
 
-const GEMINI_TTS_VOICES: GeminiTtsVoice[] = [
-  { name: 'Aoede', gender: 'female', style: 'Breezy & Warm' },
-  { name: 'Zephyr', gender: 'female', style: 'Bright & Friendly' },
-  { name: 'Kore', gender: 'female', style: 'Clear & Confident' },
-  { name: 'Leda', gender: 'female', style: 'Youthful & Light' },
-  { name: 'Callirrhoe', gender: 'female', style: 'Easy-going' },
-  { name: 'Autonoe', gender: 'female', style: 'Bright' },
-  { name: 'Despina', gender: 'female', style: 'Smooth & Warm' },
-  { name: 'Erinome', gender: 'female', style: 'Clear' },
-  { name: 'Laomedeia', gender: 'female', style: 'Upbeat' },
-  { name: 'Achernar', gender: 'female', style: 'Soft & Gentle' },
-  { name: 'Pulcherrima', gender: 'female', style: 'Forward & Crisp' },
-  { name: 'Vindemiatrix', gender: 'female', style: 'Gentle & Calm' },
-  { name: 'Sulafat', gender: 'female', style: 'Warm & Welcoming' },
-  { name: 'Charon', gender: 'male', style: 'Informative & Smooth' },
-  { name: 'Puck', gender: 'male', style: 'Upbeat & Cheerful' },
-  { name: 'Fenrir', gender: 'male', style: 'Excitable & Lively' },
-  { name: 'Orus', gender: 'male', style: 'Firm & Steady' },
-  { name: 'Enceladus', gender: 'male', style: 'Breathy & Soft' },
-  { name: 'Iapetus', gender: 'male', style: 'Clear' },
-  { name: 'Umbriel', gender: 'male', style: 'Easy-going' },
-  { name: 'Algieba', gender: 'male', style: 'Smooth' },
-  { name: 'Algenib', gender: 'male', style: 'Gravelly' },
-  { name: 'Rasalgethi', gender: 'male', style: 'Informative' },
-  { name: 'Alnilam', gender: 'male', style: 'Firm' },
-  { name: 'Schedar', gender: 'male', style: 'Even & Calm' },
-  { name: 'Gacrux', gender: 'male', style: 'Mature & Warm' },
-  { name: 'Achird', gender: 'male', style: 'Friendly' },
-  { name: 'Zubenelgenubi', gender: 'male', style: 'Casual' },
-  { name: 'Sadachbia', gender: 'male', style: 'Lively' },
-  { name: 'Sadaltager', gender: 'male', style: 'Knowledgeable' },
-];
+let cachedCloudVoices: { key: string; voices: CloudTtsVoice[]; expiresAt: number } | null = null;
+let cachedAuthClient: { key: string; auth: InstanceType<typeof google.auth.GoogleAuth> } | null = null;
 
-function pcmBase64ToWavBase64(pcmBase64: string, sampleRate = 24000, channels = 1, bitsPerSample = 16): string {
-  const pcm = Buffer.from(pcmBase64, 'base64');
-  const header = Buffer.alloc(44);
-  const byteRate = (sampleRate * channels * bitsPerSample) / 8;
-  const blockAlign = (channels * bitsPerSample) / 8;
-
-  header.write('RIFF', 0);
-  header.writeUInt32LE(36 + pcm.length, 4);
-  header.write('WAVE', 8);
-  header.write('fmt ', 12);
-  header.writeUInt32LE(16, 16); // PCM chunk size
-  header.writeUInt16LE(1, 20); // PCM format
-  header.writeUInt16LE(channels, 22);
-  header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(byteRate, 28);
-  header.writeUInt16LE(blockAlign, 32);
-  header.writeUInt16LE(bitsPerSample, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(pcm.length, 40);
-
-  return Buffer.concat([header, pcm]).toString('base64');
+function voiceTierRank(name: string): number {
+  if (/Chirp3-HD/i.test(name)) return 0;
+  if (/Chirp-HD|Journey|Studio/i.test(name)) return 1;
+  if (/Neural2|Polyglot/i.test(name)) return 2;
+  if (/Wavenet/i.test(name)) return 3;
+  if (/News|Casual/i.test(name)) return 4;
+  return 5;
 }
 
-assistantRouter.get('/assistant/tts-voices', (_req, res) => {
-  const apiKey = getSetting('gemini_api_key', '').trim();
-  if (!apiKey) {
-    return res.json({ ok: false, voices: [], error: 'Add your Gemini API key in Settings to unlock Google AI voices.' });
+async function getCloudTtsAccessToken(): Promise<string> {
+  const saJson = getSetting('google_tts_service_account_json', '').trim();
+  if (!saJson) {
+    throw new Error('Google Cloud Service Account JSON is not configured');
   }
-  res.json({ ok: true, voices: GEMINI_TTS_VOICES });
+  if (!cachedAuthClient || cachedAuthClient.key !== saJson) {
+    const credentials = JSON.parse(saJson) as Record<string, unknown>;
+    cachedAuthClient = {
+      key: saJson,
+      auth: new google.auth.GoogleAuth({
+        credentials,
+        scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+      }),
+    };
+  }
+  const client = await cachedAuthClient.auth.getClient();
+  const tokenResp = await client.getAccessToken();
+  const token = typeof tokenResp === 'string' ? tokenResp : tokenResp?.token;
+  if (!token) throw new Error('Failed to obtain Google Cloud OAuth2 access token');
+  return token;
+}
+
+async function fetchEnglishCloudVoices(): Promise<CloudTtsVoice[]> {
+  const saJson = getSetting('google_tts_service_account_json', '').trim();
+  if (cachedCloudVoices && cachedCloudVoices.key === saJson && Date.now() < cachedCloudVoices.expiresAt) {
+    return cachedCloudVoices.voices;
+  }
+  const token = await getCloudTtsAccessToken();
+  const res = await fetch('https://texttospeech.googleapis.com/v1/voices', {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Cloud TTS API error (${res.status}): ${errText.slice(0, 260)}`);
+  }
+  const json = (await res.json()) as { voices?: CloudTtsVoice[] };
+  const english = (json.voices || [])
+    .filter((v) => v.languageCodes?.some((c) => c.toLowerCase().startsWith('en-')))
+    .sort((a, b) => {
+      const aGb = a.languageCodes.some((c) => c.toLowerCase() === 'en-gb') ? 0 : 1;
+      const bGb = b.languageCodes.some((c) => c.toLowerCase() === 'en-gb') ? 0 : 1;
+      if (aGb !== bGb) return aGb - bGb;
+      const aUs = a.languageCodes.some((c) => c.toLowerCase() === 'en-us') ? 0 : 1;
+      const bUs = b.languageCodes.some((c) => c.toLowerCase() === 'en-us') ? 0 : 1;
+      if (aUs !== bUs) return aUs - bUs;
+      const tierDiff = voiceTierRank(a.name) - voiceTierRank(b.name);
+      if (tierDiff !== 0) return tierDiff;
+      return a.name.localeCompare(b.name);
+    });
+  cachedCloudVoices = { key: saJson, voices: english, expiresAt: Date.now() + 30 * 60 * 1000 };
+  return english;
+}
+
+assistantRouter.post('/assistant/tts-credentials', async (req, res) => {
+  try {
+    const raw = typeof req.body?.serviceAccountJson === 'string'
+      ? req.body.serviceAccountJson.trim()
+      : JSON.stringify(req.body?.serviceAccountJson || '');
+    if (!raw || raw === '{}' || raw === '""') {
+      setSetting('google_tts_service_account_json', '');
+      cachedCloudVoices = null;
+      cachedAuthClient = null;
+      return res.json({ ok: true, configured: false, voices: [] });
+    }
+    const parsed = JSON.parse(raw) as { client_email?: string; private_key?: string };
+    if (!parsed.client_email || !parsed.private_key) {
+      return res.status(400).json({ error: 'Invalid Service Account JSON: missing client_email or private_key.' });
+    }
+    setSetting('google_tts_service_account_json', JSON.stringify(parsed));
+    cachedCloudVoices = null;
+    cachedAuthClient = null;
+    const voices = await fetchEnglishCloudVoices();
+    res.json({ ok: true, configured: true, voices });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Invalid Service Account JSON',
+    });
+  }
+});
+
+assistantRouter.get('/assistant/tts-voices', async (_req, res) => {
+  const configured = Boolean(getSetting('google_tts_service_account_json', '').trim());
+  if (!configured) {
+    return res.json({ ok: false, configured: false, voices: [] });
+  }
+  try {
+    const voices = await fetchEnglishCloudVoices();
+    res.json({ ok: true, configured: true, voices });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unable to load Google Cloud TTS voices';
+    res.json({ ok: false, configured: true, voices: [], error: msg });
+  }
 });
 
 assistantRouter.post('/assistant/tts', async (req, res) => {
-  const apiKey = getSetting('gemini_api_key', '').trim();
-  if (!apiKey) return res.status(400).json({ error: 'Gemini API key not configured' });
+  const configured = Boolean(getSetting('google_tts_service_account_json', '').trim());
+  if (!configured) return res.status(400).json({ error: 'Google Cloud TTS not configured' });
 
   const text = String(req.body?.text || '').trim();
-  const rawVoice = String(req.body?.voiceName || 'Sulafat').trim() || 'Sulafat';
+  const rawVoice = String(req.body?.voiceName || '').trim();
   const britishAccent = Boolean(req.body?.britishAccent);
   if (!text) return res.status(400).json({ error: 'text is required' });
 
-  const voiceName = GEMINI_TTS_VOICES.some((v) => v.name.toLowerCase() === rawVoice.toLowerCase())
-    ? GEMINI_TTS_VOICES.find((v) => v.name.toLowerCase() === rawVoice.toLowerCase())!.name
-    : 'Sulafat';
-
-  const styleDirective = britishAccent
-    ? 'Speak in a warm, welcoming, friendly British accent'
-    : 'Speak in a warm, welcoming, friendly tone';
-
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const ttsRes = await fetch(endpoint, {
+    const token = await getCloudTtsAccessToken();
+    let voiceSpec: Record<string, string>;
+
+    if (!rawVoice || rawVoice === 'en-GB-auto' || rawVoice === 'en-US-auto') {
+      const targetLang = rawVoice === 'en-GB-auto' || (britishAccent && !rawVoice) ? 'en-GB' : 'en-US';
+      let pickedName = '';
+      try {
+        const voices = await fetchEnglishCloudVoices();
+        const match = voices.find((v) => v.languageCodes.includes(targetLang));
+        if (match) pickedName = match.name;
+      } catch {
+        // fallback to languageCode only
+      }
+      voiceSpec = pickedName ? { languageCode: targetLang, name: pickedName } : { languageCode: targetLang };
+    } else {
+      const langMatch = rawVoice.match(/^([a-z]{2}-[A-Z]{2})-/);
+      const languageCode = String(req.body?.languageCode || langMatch?.[1] || (britishAccent ? 'en-GB' : 'en-US'));
+      voiceSpec = { languageCode, name: rawVoice };
+    }
+
+    const ttsRes = await fetch('https://texttospeech.googleapis.com/v1/text:synthesize', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify({
-        contents: [
-          {
-            parts: [{ text: `${styleDirective}: ${text}` }],
-          },
-        ],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName },
-            },
-          },
-        },
+        input: { text },
+        voice: voiceSpec,
+        audioConfig: { audioEncoding: 'MP3', speakingRate: 1.0 },
       }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(8000),
     });
 
     if (!ttsRes.ok) {
       const errText = await ttsRes.text();
-      return res.status(ttsRes.status).json({ error: `Gemini TTS error (${ttsRes.status}): ${errText.slice(0, 220)}` });
+      return res.status(ttsRes.status).json({ error: `Cloud TTS error (${ttsRes.status}): ${errText.slice(0, 220)}` });
     }
-
-    const json = (await ttsRes.json()) as {
-      candidates?: {
-        content?: {
-          parts?: {
-            inlineData?: { mimeType?: string; data?: string };
-          }[];
-        };
-      }[];
-    };
-    const inline = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
-    if (!inline?.data) {
-      return res.status(502).json({ error: 'No audio returned from Gemini TTS' });
+    const json = (await ttsRes.json()) as { audioContent?: string };
+    if (!json.audioContent) {
+      return res.status(502).json({ error: 'No audio returned from Google Cloud TTS' });
     }
-
-    const mime = (inline.mimeType || '').toLowerCase();
-    if (mime.includes('wav') || mime.includes('mpeg') || mime.includes('mp3')) {
-      return res.json({ audioContent: inline.data, mimeType: inline.mimeType || 'audio/wav' });
-    }
-
-    const rateMatch = mime.match(/rate=(\d+)/);
-    const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-    const wavBase64 = pcmBase64ToWavBase64(inline.data, sampleRate);
-    res.json({ audioContent: wavBase64, mimeType: 'audio/wav' });
+    res.json({ audioContent: json.audioContent, mimeType: 'audio/mp3' });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'TTS error' });
   }
