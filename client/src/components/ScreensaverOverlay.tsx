@@ -547,7 +547,50 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                                   {team.statusType === 'live' ? '● LIVE' : team.record || team.sport}
                                 </span>
                               </div>
-                              {team.liveLine ? (
+                              {team.id === 'reinsvold-hockey-league' &&
+                              bubbleHockey &&
+                              (bubbleHockey.liveGame || bubbleHockey.recentGames.length > 0) ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 2 }}>
+                                  {bubbleHockey.liveGame && (
+                                    <div style={{ fontSize: 11.5, fontWeight: 700, color: '#c53030' }}>
+                                      ● {bubbleHockey.liveGame.home_team} {bubbleHockey.liveGame.home_score} –{' '}
+                                      {bubbleHockey.liveGame.away_score} {bubbleHockey.liveGame.away_team}
+                                      {[bubbleHockey.liveGame.period, bubbleHockey.liveGame.clock].filter(Boolean).length > 0
+                                        ? ` (${[bubbleHockey.liveGame.period, bubbleHockey.liveGame.clock].filter(Boolean).join(' ')})`
+                                        : ''}
+                                    </div>
+                                  )}
+                                  {bubbleHockey.recentGames.slice(0, 5).map((g) => (
+                                    <div
+                                      key={g.id}
+                                      className="newspaper-muted"
+                                      style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'baseline',
+                                        gap: 6,
+                                        fontSize: 11.5,
+                                        lineHeight: 1.3,
+                                      }}
+                                    >
+                                      <span>
+                                        <strong>
+                                          {g.home_team} {g.home_score} – {g.away_score} {g.away_team}
+                                        </strong>
+                                        {(g.series_summary || g.note) && (
+                                          <span> · {[g.series_summary, g.note].filter(Boolean).join(' · ')}</span>
+                                        )}
+                                      </span>
+                                      <span style={{ fontSize: 10, fontWeight: 700, flexShrink: 0 }}>
+                                        {new Date(g.updated_at.endsWith('Z') ? g.updated_at : `${g.updated_at}Z`).toLocaleDateString([], {
+                                          month: 'short',
+                                          day: 'numeric',
+                                        })}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : team.liveLine ? (
                                 <div style={{ fontSize: 11.5, fontWeight: 700, color: '#c53030' }}>● {team.liveLine}</div>
                               ) : (
                                 <div className="newspaper-muted" style={{ fontSize: 11.5 }}>
@@ -583,102 +626,6 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                 pages.push({
                   title: 'Daily Puzzle Desk',
                   content: puzzleDeskNode,
-                });
-              }
-
-              // 1b. Dedicated Reinsvold Hockey League (Bubble Hockey) Page when live or recent games exist!
-              if (bubbleHockey && (bubbleHockey.liveGame || bubbleHockey.recentGames.length > 0)) {
-                const live = bubbleHockey.liveGame;
-                const recent = bubbleHockey.recentGames.slice(0, 5);
-                pages.push({
-                  title: live ? 'RHL LIVE' : 'Reinsvold Hockey League',
-                  content: (
-                    <>
-                      <h2 className="newspaper-section-head">
-                        🏒 {bubbleHockey.leagueName || 'Reinsvold Hockey League'}
-                      </h2>
-
-                      {live && (
-                        <div
-                          style={{
-                            padding: '8px 10px',
-                            background: '#fbeaea',
-                            border: '2px solid #c53030',
-                            fontSize: 13,
-                            lineHeight: 1.3,
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, color: '#c53030' }}>
-                            <span>● LIVE ON THE TABLE</span>
-                            <span>{[live.period, live.clock].filter(Boolean).join(' · ') || 'IN PROGRESS'}</span>
-                          </div>
-                          <div style={{ fontSize: 16, fontWeight: 800, marginTop: 3, color: '#1c1915' }}>
-                            {live.home_team} {live.home_score} — {live.away_score} {live.away_team}
-                          </div>
-                          {(live.series_summary || live.note) && (
-                            <div style={{ fontSize: 11.5, color: '#544c40', marginTop: 2, fontWeight: 700 }}>
-                              {[live.series_summary, live.note].filter(Boolean).join(' · ')}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {recent.length > 0 && (
-                        <>
-                          <div
-                            style={{
-                              fontSize: 11,
-                              fontWeight: 800,
-                              letterSpacing: '0.08em',
-                              textTransform: 'uppercase',
-                              color: '#544c40',
-                              marginTop: live ? 4 : 0,
-                            }}
-                          >
-                            Last {recent.length} Game{recent.length === 1 ? '' : 's'}
-                          </div>
-                          <div className="newspaper-list" style={{ gap: 5 }}>
-                            {recent.map((g) => (
-                              <div
-                                key={g.id}
-                                style={{
-                                  padding: '5px 8px',
-                                  background: '#efe8d8',
-                                  border: '1px solid #c9bfa9',
-                                  fontSize: 12.5,
-                                  lineHeight: 1.25,
-                                }}
-                              >
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
-                                  <strong>
-                                    {g.home_team} {g.home_score} – {g.away_score} {g.away_team}
-                                  </strong>
-                                  <span style={{ fontSize: 10.5, fontWeight: 700, color: '#544c40' }}>
-                                    {new Date(g.updated_at.endsWith('Z') ? g.updated_at : `${g.updated_at}Z`).toLocaleDateString([], {
-                                      month: 'short',
-                                      day: 'numeric',
-                                    })}
-                                  </span>
-                                </div>
-                                {(g.series_summary || g.note) && (
-                                  <div className="newspaper-muted" style={{ fontSize: 11.5 }}>
-                                    {[g.series_summary, g.note].filter(Boolean).join(' · ')}
-                                  </div>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        </>
-                      )}
-
-                      {puzzleDeskNode && recent.length <= 4 && !live && (
-                        <>
-                          <div className="newspaper-divider" />
-                          {puzzleDeskNode}
-                        </>
-                      )}
-                    </>
-                  ),
                 });
               }
 
