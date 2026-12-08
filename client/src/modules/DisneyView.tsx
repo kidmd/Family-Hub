@@ -63,6 +63,7 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
   const [tripResort, setTripResort] = useState('');
   const [tripStart, setTripStart] = useState('');
   const [tripEnd, setTripEnd] = useState('');
+  const [tripOnProperty, setTripOnProperty] = useState(true);
 
   // Milestone add
   const [msTitle, setMsTitle] = useState('');
@@ -97,12 +98,14 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
       resort: tripResort.trim(),
       start_date: tripStart,
       end_date: tripEnd,
+      on_property: tripOnProperty,
       auto_populate: true,
     });
     setTripName('');
     setTripResort('');
     setTripStart('');
     setTripEnd('');
+    setTripOnProperty(true);
     setTripModal(false);
     onRefresh();
   };
@@ -169,8 +172,32 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
                 <h2 style={{ margin: '6px 0 4px', fontFamily: 'var(--font-display)', fontSize: 28 }}>
                   🏰 {activeTrip.name}
                 </h2>
-                <div style={{ fontSize: 14, opacity: 0.9 }}>
-                  {activeTrip.resort || 'Disney Resort'} · {activeTrip.start_date} to {activeTrip.end_date}
+                <div style={{ fontSize: 14, opacity: 0.9, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span>
+                    {activeTrip.resort || (activeTrip.on_property === 0 ? 'Off-Property Stay' : 'Disney Resort')} ·{' '}
+                    {activeTrip.start_date} to {activeTrip.end_date}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const nextOnProperty = activeTrip.on_property === 0;
+                      await api.put(`/api/disney/trips/${activeTrip.id}`, { on_property: nextOnProperty });
+                      await refresh();
+                    }}
+                    title="Click to switch between On-Property (7-day Lightning Lane) and Off-Property (3-day Lightning Lane)"
+                    style={{
+                      padding: '2px 10px',
+                      borderRadius: 999,
+                      border: '1px solid rgba(244, 213, 123, 0.6)',
+                      background: 'rgba(255, 255, 255, 0.14)',
+                      color: '#f4d57b',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {activeTrip.on_property === 0 ? '🏨 Off Property (3d LL)' : '🏰 On Property (7d LL)'}
+                  </button>
                 </div>
               </>
             ) : (
@@ -609,6 +636,27 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
               value={tripResort}
               onChange={(e) => setTripResort(e.target.value)}
             />
+            <div className="stack" style={{ gap: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 600 }}>Where are you staying? (Sets Lightning Lane window)</span>
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className={`pill ${tripOnProperty ? 'active' : ''}`}
+                  onClick={() => setTripOnProperty(true)}
+                  style={{ flex: 1, justifyContent: 'center' }}
+                >
+                  🏰 On Property (7 Days Out)
+                </button>
+                <button
+                  type="button"
+                  className={`pill ${!tripOnProperty ? 'active' : ''}`}
+                  onClick={() => setTripOnProperty(false)}
+                  style={{ flex: 1, justifyContent: 'center' }}
+                >
+                  🏨 Off Property (3 Days Out)
+                </button>
+              </div>
+            </div>
             <div className="grid-2" style={{ gap: 10 }}>
               <label className="stack" style={{ gap: 4 }}>
                 <span style={{ fontSize: 12, fontWeight: 600 }}>Arrival Date</span>

@@ -102,7 +102,8 @@ function addDays(isoDate: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function createDefaultMilestones(tripId: number, startDate: string) {
+function createDefaultMilestones(tripId: number, startDate: string, onProperty = true) {
+  const llDays = onProperty ? 7 : 3;
   const milestones = [
     {
       title: '60-Day Advance Dining & Enchanting Extras Window Opens (6:00 AM ET)',
@@ -111,16 +112,14 @@ function createDefaultMilestones(tripId: number, startDate: string) {
       notes: 'Book table-service dining, Bibbidi Bobbidi Boutique, Savi’s, dessert parties',
     },
     {
-      title: 'Order / Link MagicBand+ & Check Charging Cables',
-      daysBefore: 21,
-      category: 'Gear',
-      notes: 'Confirm all family members’ MagicBands are linked and charged',
-    },
-    {
-      title: 'Lightning Lane Multi Pass & Single Pass Window (7 Days — Disney Resort Guests)',
-      daysBefore: 7,
+      title: onProperty
+        ? 'Lightning Lane Multi Pass & Single Pass Window (7 Days — On-Property Resort)'
+        : 'Lightning Lane Multi Pass & Single Pass Window (3 Days — Off-Property)',
+      daysBefore: llDays,
       category: 'Parks',
-      notes: 'Opens 7:00 AM ET for Resort guests (3 days out for off-site guests)',
+      notes: onProperty
+        ? 'Opens 7:00 AM ET for Disney Resort guests'
+        : 'Opens 7:00 AM ET for off-property guests',
     },
     {
       title: 'Pack Park Bags, Portable Chargers & Rain Ponchos',
@@ -365,18 +364,21 @@ disneyRouter.post('/disney/sync-sheet', async (req, res) => {
 
 // --- Create Disney Trip ---
 disneyRouter.post('/disney/trips', (req, res) => {
-  const { name, resort = '', start_date, end_date, notes = '', auto_populate = true } = req.body;
+  const { name, resort = '', start_date, end_date, on_property = true, notes = '', auto_populate = true } = req.body;
   if (!name?.trim() || !start_date || !end_date) {
     return res.status(400).json({ error: 'Trip name, start_date, and end_date are required' });
   }
+  const isOnProperty = Boolean(on_property);
   db.prepare('UPDATE disney_trips SET is_active = 0').run();
   const info = db
-    .prepare('INSERT INTO disney_trips (name, resort, start_date, end_date, notes, is_active) VALUES (?, ?, ?, ?, ?, 1)')
-    .run(name.trim(), resort.trim(), start_date, end_date, notes);
+    .prepare(
+      'INSERT INTO disney_trips (name, resort, start_date, end_date, on_property, notes, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)'
+    )
+    .run(name.trim(), resort.trim(), start_date, end_date, isOnProperty ? 1 : 0, notes);
   const tripId = Number(info.lastInsertRowid);
 
   if (auto_populate) {
-    createDefaultMilestones(tripId, start_date);
+    createDefaultMilestones(tripId, start_date, isOnProperty);
     createDefaultPacking(tripId);
     createDefaultItinerary(tripId, start_date, end_date);
   }
@@ -386,7 +388,7 @@ disneyRouter.post('/disney/trips', (req, res) => {
 
 disneyRouter.put('/disney/trips/:id', (req, res) => {
   const id = Number(req.params.id);
-  const { name, resort, start_date, end_date, notes, is_active } = req.body;
+  const { name, resort, start_date, end_date, on_property, notes, is_active } = req.body;
   if (is_active) {
     db.prepare('UPDATE disney_trips SET is_active = 0').run();
   }
@@ -396,11 +398,45 @@ disneyRouter.put('/disney/trips/:id', (req, res) => {
          resort = COALESCE(?, resort),
          start_date = COALESCE(?, start_date),
          end_date = COALESCE(?, end_date),
+         on_property = COALESCE(?, on_property),
          notes = COALESCE(?, notes),
          is_active = COALESCE(?, is_active)
      WHERE id = ?`
-  ).run(name ?? null, resort ?? null, start_date ?? null, end_date ?? null, notes ?? null, is_active ? 1 : null, id);
-  res.json(db.prepare('SELECT * FROM disney_trips WHERE id = ?').get(id));
+  ).run(
+    name ?? null,
+    resort ?? null,
+    start_date ?? null,
+    end_date ?? null,
+    on_property !== undefined ? (on_property ? 1 : 0) : null,
+    notes ?? null,
+    is_active ? 1 : null,
+    id
+  );
+
+  const updated = db.prepare('SELECT * FROM disney_trips WHERE id = ?').get(id) as
+    | { id: number; start_date: string; on_property: number }
+    | undefined;
+
+  if (updated && (on_property !== undefined || start_date !== undefined)) {
+    const isOnProperty = Boolean(updated.on_property);
+    const llDays = isOnProperty ? 7 : 3;
+    const llTitle = isOnProperty
+      ? 'Lightning Lane Multi Pass & Single Pass Window (7 Days — On-Property Resort)'
+      : 'Lightning Lane Multi Pass & Single Pass Window (3 Days — Off-Property)';
+    const llNotes = isOnProperty
+      ? 'Opens 7:00 AM ET for Disney Resort guests'
+      : 'Opens 7:00 AM ET for off-property guests';
+    db.prepare(
+      `UPDATE disney_milestones
+       SET title = ?,
+           due_date = ?,
+           days_before = ?,
+           notes = ?
+       WHERE trip_id = ? AND lower(title) LIKE '%lightning lane%'`
+    ).run(llTitle, subtractDays(updated.start_date, llDays), llDays, llNotes, id);
+  }
+
+  res.json(updated);
 });
 
 disneyRouter.delete('/disney/trips/:id', (req, res) => {

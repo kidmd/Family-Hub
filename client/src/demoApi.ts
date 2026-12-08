@@ -456,7 +456,7 @@ function createInitialDemoState(): DemoState {
       milestones: [
         { id: 1, trip_id: 1, title: '60-Day Advance Dining Reservations', due_date: isoDateOffset(10), days_before: 60, category: 'Dining', completed: 1, notes: 'Booked Ohana & Space 220!' },
         { id: 2, trip_id: 1, title: '7-Day Lightning Lane Multi Pass', due_date: isoDateOffset(35), days_before: 7, category: 'Parks', completed: 0, notes: 'Book at 7:00 AM ET' },
-        { id: 3, trip_id: 1, title: 'Confirm Airport Shuttle & MagicBands', due_date: isoDateOffset(39), days_before: 3, category: 'Travel', completed: 0, notes: 'Charge MagicBand+' },
+        { id: 3, trip_id: 1, title: 'Confirm Airport Shuttle & Park Bags', due_date: isoDateOffset(39), days_before: 3, category: 'Travel', completed: 0, notes: 'Portable chargers & rain ponchos' },
       ],
       itinerary: [
         { id: 1, trip_id: 1, date: tripStart, park: 'Magic Kingdom', dining: 'Ohana Dinner (6:15 PM)', lightning_lanes: 'Tiana’s Bayou, Seven Dwarfs, Haunted Mansion', special_events: 'Happily Ever After Fireworks', notes: 'Arrive early for rope drop!' },

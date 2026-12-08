@@ -145,6 +145,7 @@ export interface DisneyTrip {
   resort: string;
   start_date: string;
   end_date: string;
+  on_property?: number;
   notes: string;
   is_active: number;
 }

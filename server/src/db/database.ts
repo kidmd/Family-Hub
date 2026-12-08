@@ -155,6 +155,7 @@ export function initDatabase() {
       resort TEXT DEFAULT '',
       start_date TEXT NOT NULL,
       end_date TEXT NOT NULL,
+      on_property INTEGER NOT NULL DEFAULT 1,
       notes TEXT DEFAULT '',
       is_active INTEGER NOT NULL DEFAULT 1
     );
@@ -250,6 +251,12 @@ export function initDatabase() {
 
   try {
     db.exec("ALTER TABLE countdowns ADD COLUMN end_date TEXT DEFAULT ''");
+  } catch {
+    // column already exists
+  }
+
+  try {
+    db.exec('ALTER TABLE disney_trips ADD COLUMN on_property INTEGER NOT NULL DEFAULT 1');
   } catch {
     // column already exists
   }
