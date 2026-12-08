@@ -593,18 +593,18 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                               ) : team.liveLine ? (
                                 <div style={{ fontSize: 11.5, fontWeight: 700, color: '#c53030' }}>● {team.liveLine}</div>
                               ) : (
-                                <div className="newspaper-muted" style={{ fontSize: 11.5 }}>
+                                <div className="newspaper-muted" style={{ fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 1 }}>
                                   {team.lastScore && (
-                                    <span>
+                                    <div>
                                       Last: <strong>{team.lastScore}</strong>
-                                    </span>
+                                      {team.lastDetail ? ` (${team.lastDetail})` : ''}
+                                    </div>
                                   )}
-                                  {team.lastScore && team.nextGame && <span> · </span>}
                                   {team.nextGame && (
-                                    <span>
+                                    <div>
                                       Next: <strong>{team.nextGame}</strong>
                                       {team.nextDetail ? ` (${team.nextDetail})` : ''}
-                                    </span>
+                                    </div>
                                   )}
                                 </div>
                               )}
