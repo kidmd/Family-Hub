@@ -228,20 +228,20 @@ familyRouter.get('/countdowns', (_req, res) => {
 });
 
 familyRouter.post('/countdowns', (req, res) => {
-  const { title, target_date, icon = '✨', color = '#D4AF37', is_disney = false, is_rundisney = false, notes = '' } =
+  const { title, target_date, end_date = '', icon = '✨', color = '#D4AF37', is_disney = false, is_rundisney = false, notes = '' } =
     req.body;
   if (!title?.trim() || !target_date) return res.status(400).json({ error: 'Title and target_date are required' });
   const info = db
     .prepare(
-      'INSERT INTO countdowns (title, target_date, icon, color, is_disney, is_rundisney, notes) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO countdowns (title, target_date, end_date, icon, color, is_disney, is_rundisney, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     )
-    .run(title.trim(), target_date, icon, color, is_disney ? 1 : 0, is_rundisney ? 1 : 0, notes);
+    .run(title.trim(), target_date, end_date || '', icon, color, is_disney ? 1 : 0, is_rundisney ? 1 : 0, notes);
   res.status(201).json(db.prepare('SELECT * FROM countdowns WHERE id = ?').get(info.lastInsertRowid));
 });
 
 familyRouter.put('/countdowns/:id', (req, res) => {
   const id = Number(req.params.id);
-  const { title, target_date, icon, color, notes } = req.body;
+  const { title, target_date, end_date, icon, color, notes } = req.body;
   if (title !== undefined && !String(title).trim()) {
     return res.status(400).json({ error: 'Title cannot be empty' });
   }
@@ -249,6 +249,7 @@ familyRouter.put('/countdowns/:id', (req, res) => {
     `UPDATE countdowns
      SET title = COALESCE(?, title),
          target_date = COALESCE(?, target_date),
+         end_date = COALESCE(?, end_date),
          icon = COALESCE(?, icon),
          color = COALESCE(?, color),
          notes = COALESCE(?, notes)
@@ -256,6 +257,7 @@ familyRouter.put('/countdowns/:id', (req, res) => {
   ).run(
     title !== undefined ? String(title).trim() : null,
     target_date ?? null,
+    end_date !== undefined ? String(end_date || '') : null,
     icon ?? null,
     color ?? null,
     notes ?? null,

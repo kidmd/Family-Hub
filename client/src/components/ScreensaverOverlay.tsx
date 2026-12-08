@@ -321,7 +321,11 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                       rawDiff === 0
                         ? `${c.icon} ${c.title} Is Today!`
                         : `${c.icon} ${rawDiff} Day${rawDiff === 1 ? '' : 's'} Until ${c.title}!`,
-                    byline: c.notes || `Mark your calendars for ${c.target_date}`,
+                    byline:
+                      c.notes ||
+                      (c.end_date
+                        ? `Mark your calendars for ${c.target_date} through ${c.end_date}`
+                        : `Mark your calendars for ${c.target_date}`),
                   });
                 }
 

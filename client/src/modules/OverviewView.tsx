@@ -64,6 +64,7 @@ export const OverviewView: React.FC<Props> = ({
 
   const [cdTitle, setCdTitle] = useState('');
   const [cdDate, setCdDate] = useState('');
+  const [cdEndDate, setCdEndDate] = useState('');
   const [cdIcon, setCdIcon] = useState('🎉');
   const [addingCd, setAddingCd] = useState(false);
   const [manageCdOpen, setManageCdOpen] = useState(false);
@@ -91,9 +92,10 @@ export const OverviewView: React.FC<Props> = ({
   const addCountdown = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cdTitle.trim() || !cdDate) return;
-    await api.post('/api/countdowns', { title: cdTitle, target_date: cdDate, icon: cdIcon });
+    await api.post('/api/countdowns', { title: cdTitle, target_date: cdDate, end_date: cdEndDate, icon: cdIcon });
     setCdTitle('');
     setCdDate('');
+    setCdEndDate('');
     setAddingCd(false);
     onRefresh();
   };
@@ -141,8 +143,9 @@ export const OverviewView: React.FC<Props> = ({
                 id: c.id,
                 icon: c.icon || '✨',
                 title: c.title,
-                subtitle: c.target_date,
+                subtitle: c.end_date ? `${c.target_date} → ${c.end_date}` : c.target_date,
                 targetDate: c.target_date,
+                endDate: c.end_date || '',
                 days: d,
               });
             }
@@ -345,10 +348,20 @@ export const OverviewView: React.FC<Props> = ({
                   <input
                     className="input"
                     type="date"
-                    style={{ width: 150, minHeight: 38, background: '#faf6ec', color: '#231f1a' }}
+                    style={{ width: 145, minHeight: 38, background: '#faf6ec', color: '#231f1a' }}
                     value={cdDate}
                     onChange={(e) => setCdDate(e.target.value)}
+                    title="Start date"
                     required
+                  />
+                  <input
+                    className="input"
+                    type="date"
+                    style={{ width: 145, minHeight: 38, background: '#faf6ec', color: '#231f1a' }}
+                    value={cdEndDate}
+                    onChange={(e) => setCdEndDate(e.target.value)}
+                    title="End date (optional)"
+                    placeholder="End date (optional)"
                   />
                   <button type="submit" className="btn btn-sm btn-gold">
                     Save
@@ -839,11 +852,13 @@ export const OverviewView: React.FC<Props> = ({
                     initialIcon={c.icon || '✨'}
                     initialTitle={c.title}
                     initialDate={c.target_date}
-                    onSave={async ({ icon, title, date }) => {
+                    initialEndDate={c.end_date || ''}
+                    onSave={async ({ icon, title, date, endDate }) => {
                       await api.put(`/api/countdowns/${c.id}`, {
                         icon,
                         title,
                         target_date: date,
+                        end_date: endDate || '',
                       });
                       onRefresh();
                     }}
@@ -891,7 +906,7 @@ const CountdownEditRow: React.FC<CountdownEditRowProps> = ({
     icon !== initialIcon ||
     title !== initialTitle ||
     date !== initialDate ||
-    (isDisneyTrip && endDate !== (initialEndDate || ''));
+    endDate !== (initialEndDate || '');
 
   return (
     <form
@@ -943,19 +958,18 @@ const CountdownEditRow: React.FC<CountdownEditRowProps> = ({
         value={date}
         onChange={(e) => setDate(e.target.value)}
         required
-        aria-label="Countdown date"
+        title="Start date"
+        aria-label="Countdown start date"
       />
-      {isDisneyTrip && (
-        <input
-          className="input"
-          type="date"
-          style={{ width: 145, minHeight: 36 }}
-          value={endDate}
-          onChange={(e) => setEndDate(e.target.value)}
-          title="Trip end date"
-          aria-label="Trip end date"
-        />
-      )}
+      <input
+        className="input"
+        type="date"
+        style={{ width: 145, minHeight: 36 }}
+        value={endDate}
+        onChange={(e) => setEndDate(e.target.value)}
+        title={isDisneyTrip ? 'Trip end date' : 'End date (optional)'}
+        aria-label="Countdown end date"
+      />
       <button type="submit" className={`btn btn-sm ${dirty ? 'btn-gold' : ''}`} disabled={!dirty || busy}>
         {busy ? 'Saving…' : 'Save'}
       </button>

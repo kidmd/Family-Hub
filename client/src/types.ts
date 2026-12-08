@@ -112,6 +112,7 @@ export interface Countdown {
   id: number;
   title: string;
   target_date: string;
+  end_date?: string;
   icon: string;
   color: string;
   is_disney: number;

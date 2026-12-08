@@ -119,6 +119,7 @@ export function initDatabase() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       title TEXT NOT NULL,
       target_date TEXT NOT NULL,
+      end_date TEXT DEFAULT '',
       icon TEXT NOT NULL DEFAULT '✨',
       color TEXT NOT NULL DEFAULT '#D4AF37',
       is_disney INTEGER NOT NULL DEFAULT 0,
@@ -243,6 +244,12 @@ export function initDatabase() {
 
   try {
     db.exec('ALTER TABLE daily_puzzles ADD COLUMN hints_used INTEGER DEFAULT 0');
+  } catch {
+    // column already exists
+  }
+
+  try {
+    db.exec("ALTER TABLE countdowns ADD COLUMN end_date TEXT DEFAULT ''");
   } catch {
     // column already exists
   }
