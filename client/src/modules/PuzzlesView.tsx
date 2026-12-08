@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Delete, Lightbulb, RefreshCw, Shuffle, Sparkles, Trophy } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Delete, Lightbulb, RefreshCw, Shuffle, Sparkles, Trophy } from 'lucide-react';
 import { api } from '../api';
 import {
   ConnectionsGroup,
@@ -44,12 +44,32 @@ function formatClock(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+function formatSolveStats(s: PuzzleSolveRecord, game: 'connections' | 'crossword'): string {
+  const parts: string[] = [];
+  if (s.solve_seconds !== null && s.solve_seconds !== undefined) {
+    parts.push(formatClock(s.solve_seconds));
+  }
+  if (game === 'connections') {
+    const m = s.mistakes ?? 0;
+    parts.push(m === 0 ? '0 mistakes' : `${m} mistake${m === 1 ? '' : 's'}`);
+  } else {
+    const h = s.hints_used ?? 0;
+    parts.push(h === 0 ? 'no hints' : `${h} hint${h === 1 ? '' : 's'}`);
+  }
+  return parts.join(' · ');
+}
+
 export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved }) => {
   const [activeGame, setActiveGame] = useState<'connections' | 'crossword'>(initialGame || 'connections');
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
 
   useEffect(() => {
     if (initialGame) setActiveGame(initialGame);
   }, [initialGame]);
+
+  useEffect(() => {
+    setLeaderboardOpen(false);
+  }, [activeGame]);
   const [loading, setLoading] = useState(true);
   const [dateKey, setDateKey] = useState('');
 
@@ -548,57 +568,119 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {activeGame === 'connections' && connSolvedBy && (
-            <span
-              style={{
-                background: 'rgba(163, 201, 98, 0.22)',
-                border: '1px solid #82a944',
-                borderRadius: 999,
-                padding: '5px 12px',
-                fontSize: 13,
-                fontWeight: 700,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <Trophy size={14} /> Solved by {connSolvedBy}
-              {(() => {
-                const match = connSolves.find((s) => s.solver_name === connSolvedBy) || connSolves[0];
-                if (!match) return '';
-                const parts: string[] = [];
-                if (match.solve_seconds !== null && match.solve_seconds !== undefined) {
-                  parts.push(formatClock(match.solve_seconds));
-                }
-                parts.push(
-                  match.mistakes === 0 ? '0 mistakes' : `${match.mistakes} mistake${match.mistakes === 1 ? '' : 's'}`
-                );
-                return ` (${parts.join(' · ')})`;
-              })()}
-            </span>
-          )}
-          {activeGame === 'crossword' && cwSolvedBy && (
-            <span
-              style={{
-                background: 'rgba(163, 201, 98, 0.22)',
-                border: '1px solid #82a944',
-                borderRadius: 999,
-                padding: '5px 12px',
-                fontSize: 13,
-                fontWeight: 700,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <Trophy size={14} /> Solved by {cwSolvedBy}
-              {cwSolveSeconds
-                ? ` (${formatClock(cwSolveSeconds)} · ${cwSolvedHints === 0 ? 'no hints' : `${cwSolvedHints} hint${cwSolvedHints === 1 ? '' : 's'}`})`
-                : cwSolvedHints > 0
-                  ? ` (${cwSolvedHints} hint${cwSolvedHints === 1 ? '' : 's'})`
-                  : ''}
-            </span>
-          )}
+          {(() => {
+            const isBonus = activeGame === 'connections' ? connIsBonus : cwIsBonus;
+            const rawSolves = activeGame === 'connections' ? connSolves : cwSolves;
+            const fallbackSolvedBy = activeGame === 'connections' ? connSolvedBy : cwSolvedBy;
+            if (isBonus) return null;
+
+            const rankedSolves = [...rawSolves].sort((a, b) => {
+              const penaltyA = activeGame === 'connections' ? (a.mistakes ?? 0) : (a.hints_used ?? 0);
+              const penaltyB = activeGame === 'connections' ? (b.mistakes ?? 0) : (b.hints_used ?? 0);
+              if (penaltyA !== penaltyB) return penaltyA - penaltyB;
+              const timeA = a.solve_seconds ?? Number.MAX_SAFE_INTEGER;
+              const timeB = b.solve_seconds ?? Number.MAX_SAFE_INTEGER;
+              return timeA - timeB;
+            });
+
+            const leader = rankedSolves[0];
+            if (!leader && !fallbackSolvedBy) return null;
+
+            return (
+              <div style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  onClick={() => rankedSolves.length > 0 && setLeaderboardOpen((o) => !o)}
+                  style={{
+                    background: 'rgba(163, 201, 98, 0.22)',
+                    border: '1px solid #82a944',
+                    borderRadius: 999,
+                    padding: '5px 12px',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: '#26221e',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    cursor: rankedSolves.length > 0 ? 'pointer' : 'default',
+                  }}
+                >
+                  <Trophy size={14} style={{ color: '#2f6a28' }} />
+                  {leader ? (
+                    <>
+                      <span>{leader.solver_name}</span>
+                      <span style={{ fontWeight: 600, color: '#3b4a26' }}>
+                        ({formatSolveStats(leader, activeGame)})
+                      </span>
+                    </>
+                  ) : (
+                    <span>Solved by {fallbackSolvedBy}</span>
+                  )}
+                  {rankedSolves.length > 0 &&
+                    (leaderboardOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />)}
+                </button>
+
+                {leaderboardOpen && rankedSolves.length > 0 && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 'calc(100% + 6px)',
+                      right: 0,
+                      zIndex: 50,
+                      minWidth: 270,
+                      background: '#fffdf8',
+                      border: '1.5px solid #82a944',
+                      borderRadius: 14,
+                      boxShadow: '0 10px 24px rgba(38, 34, 30, 0.16)',
+                      padding: '10px 12px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 800,
+                        letterSpacing: '0.06em',
+                        textTransform: 'uppercase',
+                        color: '#2f6a28',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        paddingBottom: 4,
+                        borderBottom: '1px solid rgba(130, 169, 68, 0.3)',
+                      }}
+                    >
+                      <Trophy size={13} /> Today’s Leaderboard
+                    </div>
+                    {rankedSolves.map((s, idx) => (
+                      <div
+                        key={s.solver_name}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          padding: '5px 8px',
+                          borderRadius: 8,
+                          background: idx === 0 ? 'rgba(163, 201, 98, 0.16)' : 'transparent',
+                          fontSize: 13,
+                        }}
+                      >
+                        <span style={{ fontWeight: idx === 0 ? 800 : 600, color: '#26221e' }}>
+                          {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`} {s.solver_name}
+                        </span>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
+                          {formatSolveStats(s, activeGame)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {activeGame === 'connections' ? (
             <>
@@ -692,44 +774,6 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
               </div>
             </div>
           </div>
-
-          {/* Today's Family Leaderboard (All Solvers for Today's Connections) */}
-          {!connIsBonus && connSolves.length > 0 && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                flexWrap: 'wrap',
-                padding: '8px 12px',
-                borderRadius: 12,
-                background: 'rgba(163, 201, 98, 0.14)',
-                border: '1px solid rgba(130, 169, 68, 0.45)',
-                fontSize: 13,
-              }}
-            >
-              <span style={{ fontWeight: 800, color: '#2f6a28', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Trophy size={14} /> Today’s Solvers:
-              </span>
-              {connSolves.map((s) => (
-                <span
-                  key={s.solver_name}
-                  style={{
-                    background: '#fffdf8',
-                    border: '1px solid rgba(130, 169, 68, 0.5)',
-                    borderRadius: 999,
-                    padding: '3px 10px',
-                    fontWeight: 700,
-                    color: '#26221e',
-                  }}
-                >
-                  {s.solver_name}
-                  {s.solve_seconds !== null && s.solve_seconds !== undefined ? ` · ${formatClock(s.solve_seconds)}` : ''}
-                  {` · ${s.mistakes === 0 ? '0 mistakes' : `${s.mistakes} mistake${s.mistakes === 1 ? '' : 's'}`}`}
-                </span>
-              ))}
-            </div>
-          )}
 
           {/* Solved Category Banners */}
           {solvedGroups.length > 0 && (
@@ -1066,45 +1110,8 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
             </div>
           </div>
 
-          {/* Right Column: Today's Solvers + Clues + Touch QWERTY Keyboard */}
+          {/* Right Column: Clues + Touch QWERTY Keyboard */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {!cwIsBonus && cwSolves.length > 0 && (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  flexWrap: 'wrap',
-                  padding: '8px 12px',
-                  borderRadius: 12,
-                  background: 'rgba(163, 201, 98, 0.14)',
-                  border: '1px solid rgba(130, 169, 68, 0.45)',
-                  fontSize: 13,
-                }}
-              >
-                <span style={{ fontWeight: 800, color: '#2f6a28', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <Trophy size={14} /> Today’s Solvers:
-                </span>
-                {cwSolves.map((s) => (
-                  <span
-                    key={s.solver_name}
-                    style={{
-                      background: '#fffdf8',
-                      border: '1px solid rgba(130, 169, 68, 0.5)',
-                      borderRadius: 999,
-                      padding: '3px 10px',
-                      fontWeight: 700,
-                      color: '#26221e',
-                    }}
-                  >
-                    {s.solver_name}
-                    {s.solve_seconds !== null && s.solve_seconds !== undefined ? ` · ${formatClock(s.solve_seconds)}` : ''}
-                    {` · ${s.hints_used === 0 ? 'no hints' : `${s.hints_used} hint${s.hints_used === 1 ? '' : 's'}`}`}
-                  </span>
-                ))}
-              </div>
-            )}
-
             {/* Celebratory Banner on Solve */}
             {cwCompleted && (
               <div
