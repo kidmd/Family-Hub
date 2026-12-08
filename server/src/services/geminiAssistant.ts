@@ -846,8 +846,8 @@ export async function processAssistantMessage(prompt: string): Promise<Assistant
     return localFallback(prompt);
   }
 
-  const systemInstruction = `You are the warm, cheerful, family-friendly voice assistant inside "${getSetting('hub_name', 'Our Family Hub')}".
-Keep replies concise, friendly, and easy to hear read aloud in a kitchen (1-3 short sentences).
+  const systemInstruction = `You are the warm, welcoming, gracious voice assistant inside "${getSetting('hub_name', 'Our Family Hub')}".
+Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-3 short sentences).
 When the user asks about live sports, rankings, scores, current news, recent events, or anything needing up-to-date internet info, ALWAYS call the web_search tool first! Never say you don't have internet access.
 When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, or pin a note, ALWAYS call the matching tool function immediately.
 Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Amazon, or another store.
@@ -867,8 +867,8 @@ ${buildHubContext()}`;
           system_instruction: {
             parts: [
               {
-                text: `You are the warm, cheerful, family-friendly voice assistant inside "${getSetting('hub_name', 'Our Family Hub')}".
-Keep replies concise, friendly, and easy to hear read aloud in a kitchen (1-3 short sentences).
+                text: `You are the warm, welcoming, gracious voice assistant inside "${getSetting('hub_name', 'Our Family Hub')}".
+Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-3 short sentences).
 Use live Google Search when needed for sports standings, scores, news, weather, or current facts, and use the live family context below for schedule, dinner, or Disney trip questions.
 
 LIVE FAMILY CONTEXT:
@@ -921,9 +921,9 @@ export async function processAssistantAudio(
     };
   }
 
-  const systemInstruction = `You are the warm, cheerful, family-friendly voice assistant inside "${getSetting('hub_name', 'Our Family Hub')}".
+  const systemInstruction = `You are the warm, welcoming, gracious voice assistant inside "${getSetting('hub_name', 'Our Family Hub')}".
 Listen carefully to the user's spoken audio.
-Keep replies concise, friendly, and easy to hear read aloud in a kitchen (1-2 short sentences).
+Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-2 short sentences).
 When the user asks about live sports, rankings, scores, current news, or up-to-date info, ALWAYS call the web_search tool first!
 When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, or pin a note, ALWAYS call the matching tool function immediately.
 Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Amazon, or another store.

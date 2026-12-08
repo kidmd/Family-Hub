@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Mic, MicOff, Send, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { api } from '../api';
-import { pickSpeechVoice } from '../utils/speechVoice';
+import { cancelHubSpeech, speakWithHubVoice } from '../utils/speechVoice';
 
 interface ActionItem {
   type: string;
@@ -104,18 +104,8 @@ export const VoiceAssistantModal: React.FC<Props> = ({
   if (!open) return null;
 
   const speakText = (text: string) => {
-    if (!speakAloud || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      const best = pickSpeechVoice(voices);
-      if (best) utter.voice = best;
-      utter.rate = 1.0;
-      utter.pitch = 1.02;
-      window.speechSynthesis.speak(utter);
-    } catch {
-      // ignore speech synthesis errors
-    }
+    if (!speakAloud) return;
+    void speakWithHubVoice(text);
   };
 
   const sendMessage = async (textToSend: string) => {
@@ -281,7 +271,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
                 const next = !speakAloud;
                 setSpeakAloud(next);
                 localStorage.setItem('hub_speak_aloud', String(next));
-                if (!next && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+                if (!next) cancelHubSpeech();
               }}
               title={speakAloud ? 'Voice replies ON (click to mute)' : 'Voice replies muted (click to unmute)'}
             >
