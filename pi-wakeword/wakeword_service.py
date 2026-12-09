@@ -121,6 +121,39 @@ def speak_reply(text: str):
         subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], check=False)
 
 
+_cached_goodbye_samples = None
+_cached_goodbye_sr = 24000
+
+
+def speak_goodbye():
+    """Speak 'Goodbye' cleanly using Penny's cached Cloud TTS audio (instant after first fetch)."""
+    global _cached_goodbye_samples, _cached_goodbye_sr
+    if _cached_goodbye_samples is not None:
+        sd.play(_cached_goodbye_samples, _cached_goodbye_sr, blocking=True)
+        return
+    try:
+        res = requests.post(
+            f"{HUB_URL}/api/assistant/tts",
+            json={"text": "Goodbye.", "audioEncoding": "LINEAR16"},
+            timeout=10,
+        )
+        if res.ok and res.json().get("audioContent"):
+            wav_bytes = base64.b64decode(res.json()["audioContent"])
+            with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+                sr = wf.getframerate()
+                channels = wf.getnchannels()
+                pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+                if channels > 1:
+                    pcm = pcm.reshape(-1, channels)
+                _cached_goodbye_samples = pcm.astype(np.float32) / 32768.0
+                _cached_goodbye_sr = sr
+            sd.play(_cached_goodbye_samples, _cached_goodbye_sr, blocking=True)
+            return
+    except Exception:
+        pass
+    speak_reply("Goodbye.")
+
+
 def record_until_silence(device_index, wait_for_speech_seconds: float = 5.0):
     """Record 16kHz mono int16 audio until SILENCE_SECONDS of quiet after speech starts."""
     frames = []
@@ -228,9 +261,10 @@ def main():
                     if not wav_bytes:
                         if turn == 0:
                             print("   (No speech detected)")
+                            play_chime(rising=False)
                         else:
                             print("   (Conversation ended)")
-                        play_chime(rising=False)
+                            speak_goodbye()
                         break
 
                     play_chime(rising=False)
