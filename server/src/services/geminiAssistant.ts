@@ -1124,6 +1124,18 @@ async function runGeminiConversation(
   };
 }
 
+function isHubContextQuestion(prompt: string): boolean {
+  const lower = prompt.trim().toLowerCase();
+  const needsWeb =
+    /\b(standings|ranking|rankings|ranked|playoff|seed|stats|roster|injury|injuries|trade|news|headline|price|stock|who won the super bowl|world series|stanley cup)\b/.test(
+      lower
+    );
+  if (needsWeb) return false;
+  return /\b(weather|forecast|rain|snow|temp|temperature|calendar|schedule|event|events|to-?do|todos|task|tasks|chore|chores|shopping|grocery|groceries|hy-?vee|target|menards|amazon|list|dinner|meal|supper|countdown|disney|puzzle|crossword|connections|bulletin|note|iowa wild|wild|nebraska|huskers|notre dame|buffalo|bills|sabres|kings|ducks|dodgers|reinsvold|bubble hockey)\b/.test(
+    lower
+  );
+}
+
 function isLikelyInfoQuestion(prompt: string): boolean {
   const lower = prompt.trim().toLowerCase();
   const hasActionVerb =
@@ -1177,9 +1189,10 @@ Use the live family context and saved memories below (plus any recent conversati
 LIVE FAMILY CONTEXT:
 ${liveContext}`;
 
-  // Fast single-pass path for informational questions (uses live Google Search grounding + family context + recent history in 1 round-trip)
+  // Fast single-pass path for informational questions (skip Google Search when answer is already in Family Hub's live context!)
   if (isLikelyInfoQuestion(prompt)) {
     const fastModel = model.includes('lite') ? model : 'gemini-flash-lite-latest';
+    const useGoogleSearch = !isHubContextQuestion(prompt);
     try {
       const { json } = await callGeminiWithFallback(
         apiKey,
@@ -1190,7 +1203,11 @@ ${liveContext}`;
               {
                 text: `${buildPersonaHeader()}
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-3 short sentences).
-Use live Google Search when needed for sports standings, scores, news, weather, or current facts, and use the live family context, saved memories, and recent conversation history below for family or follow-up questions.
+${
+  useGoogleSearch
+    ? 'Use live Google Search when needed for sports standings, scores, news, weather, or current facts, and use the live family context, saved memories, and recent conversation history below for family or follow-up questions.'
+    : 'Answer directly from the live family context, saved memories, and recent conversation history below.'
+}
 
 LIVE FAMILY CONTEXT:
 ${liveContext}`,
@@ -1198,7 +1215,7 @@ ${liveContext}`,
             ],
           },
           contents: [...getRecentHistoryContents(), { role: 'user', parts: [{ text: prompt }] }],
-          tools: [{ google_search: {} }],
+          ...(useGoogleSearch ? { tools: [{ google_search: {} }] } : {}),
         },
         7000
       );
