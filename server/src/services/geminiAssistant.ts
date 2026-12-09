@@ -418,9 +418,19 @@ async function executeToolCall(
   }
 
   if (name === 'end_conversation') {
+    const fallbacks = [
+      "See you later! I'll be right here waiting if you need anything.",
+      "Take care! Just holler if you need a hand with anything.",
+      "Sounds good—I'm here whenever you need me!",
+      "Catch you later! Have a wonderful rest of your day.",
+      "Anytime! Just give me a shout if you need anything else.",
+    ];
+    const farewell =
+      String(args.farewell || '').trim() ||
+      fallbacks[Math.floor(Math.random() * fallbacks.length)];
     return {
-      action: { type: 'end_conversation', summary: 'Ended voice conversation' },
-      toolOutput: { ok: true, ended: true },
+      action: { type: 'end_conversation', summary: farewell },
+      toolOutput: { ok: true, ended: true, farewell },
     };
   }
 
@@ -711,12 +721,17 @@ const GEMINI_TOOLS = [
       {
         name: 'end_conversation',
         description:
-          'Call this when the user says goodbye, bye, see you later, that is all, or thanks/done to end the current voice conversation.',
+          'Call this whenever the user signals they are finished talking or says any farewell—such as goodbye, bye, see you later, that is enough for now, I am good, all done, thanks, or talk to you later.',
         parameters: {
           type: 'OBJECT',
           properties: {
-            reason: { type: 'STRING', description: 'Optional brief reason.' },
+            farewell: {
+              type: 'STRING',
+              description:
+                'A warm, natural, spontaneous spoken sign-off (never say "Ended voice conversation"), e.g. "See you later! I\'ll be here waiting if you need anything." or "Take care, just holler if you need me!"',
+            },
           },
+          required: ['farewell'],
         },
       },
       {
@@ -1059,9 +1074,14 @@ async function runGeminiConversation(
 
     // If Gemini only executed local hub actions (shopping/todo/etc.), return immediately for max speed!
     if (!needsFollowup) {
+      const endAct = actions.find((a) => a.type === 'end_conversation');
       const reply =
         texts.join(' ').trim() ||
-        (actions.length > 0 ? `All set! ${actions.map((a) => a.summary).join('. ')}.` : 'Done!');
+        (actions.length === 1 && endAct
+          ? endAct.summary
+          : actions.length > 0
+          ? `All set! ${actions.map((a) => a.summary).join('. ')}.`
+          : 'Done!');
       return { reply, actions, usedGemini: true };
     }
 
@@ -1221,7 +1241,7 @@ Listen carefully to the user's spoken audio.
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-2 short sentences).
 When the user asks about live sports, rankings, scores, current news, or up-to-date info, ALWAYS call the web_search tool first!
 When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, pin a note, remember/forget a fact, or set your name, ALWAYS call the matching tool function immediately.
-If the user says goodbye, bye, see you later, "that's all", or "thank you, I'm done", call end_conversation and reply with a warm, friendly goodbye!
+If the user says anything that means goodbye or that they are done talking (such as "goodbye", "see you later", "that's enough for now", "I'm good", "all done", or "thanks, talk later"), call end_conversation with a warm, spontaneous farewell!
 Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Amazon, or another store.
 Use the live family context and saved memories below to answer questions accurately.
 
