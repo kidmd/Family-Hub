@@ -103,7 +103,11 @@ function speakWithBrowserVoice(
     if (options.cancel !== false) {
       window.speechSynthesis.cancel();
     }
-    const utter = new SpeechSynthesisUtterance(text);
+    const spoken = text
+      .replace(/\breinsvold's\b/gi, "Rhinesvold's")
+      .replace(/\breinsvolds\b/gi, 'Rhinesvolds')
+      .replace(/\breinsvold\b/gi, 'Rhinesvold');
+    const utter = new SpeechSynthesisUtterance(spoken);
     const chosen = pickSpeechVoice(undefined, options.voiceName);
     if (chosen) utter.voice = chosen;
     utter.rate = options.rate ?? 1.0;

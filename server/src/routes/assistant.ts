@@ -243,6 +243,11 @@ assistantRouter.post('/assistant/tts', async (req, res) => {
       voiceSpec = { languageCode, name: rawVoice };
     }
 
+    const spokenText = text
+      .replace(/\breinsvold's\b/gi, "Rhinesvold's")
+      .replace(/\breinsvolds\b/gi, 'Rhinesvolds')
+      .replace(/\breinsvold\b/gi, 'Rhinesvold');
+
     const ttsRes = await fetch('https://texttospeech.googleapis.com/v1/text:synthesize', {
       method: 'POST',
       headers: {
@@ -250,7 +255,7 @@ assistantRouter.post('/assistant/tts', async (req, res) => {
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
-        input: { text },
+        input: { text: spokenText },
         voice: voiceSpec,
         audioConfig: { audioEncoding: 'MP3', speakingRate: 1.0 },
       }),
