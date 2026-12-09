@@ -15,6 +15,7 @@ import {
   Settings as SettingsIcon,
   ShoppingCart,
   Sparkles,
+  Sun,
   Timer,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -54,6 +55,7 @@ import { SonosView } from './modules/SonosView';
 import { SettingsView } from './modules/SettingsView';
 import { ScreensaverOverlay } from './components/ScreensaverOverlay';
 import { VoiceAssistantModal } from './components/VoiceAssistantModal';
+import { MorningBriefModal } from './components/MorningBriefModal';
 import { CurrentWeatherModal } from './components/CurrentWeatherModal';
 import { PhotoUploadModal } from './components/PhotoUploadModal';
 import { speakWithHubVoice } from './utils/speechVoice';
@@ -148,6 +150,7 @@ export const App: React.FC = () => {
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [morningBriefOpen, setMorningBriefOpen] = useState(false);
   const [timersOpen, setTimersOpen] = useState(false);
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
   const [photoUploadOpen, setPhotoUploadOpen] = useState(false);
@@ -555,6 +558,15 @@ export const App: React.FC = () => {
 
             <button
               className="icon-btn"
+              onClick={() => setMorningBriefOpen(true)}
+              title="Play Morning Briefing (Weather, Calendar & Sports)"
+            >
+              <Sun size={18} style={{ color: 'var(--gold)' }} />
+              <span>Morning Brief</span>
+            </button>
+
+            <button
+              className="icon-btn"
               style={{ background: 'linear-gradient(135deg, #f3be52 0%, #f7cf78 100%)', color: '#252b4a', borderColor: '#eab340' }}
               onClick={() => setVoiceOpen(true)}
               title={settings.assistant_name ? `Talk to ${settings.assistant_name}` : 'Talk to Family Hub & Google Gemini'}
@@ -739,6 +751,12 @@ export const App: React.FC = () => {
         onActionCompleted={refreshAll}
         geminiConfigured={Boolean(settings.gemini_api_key)}
         assistantName={settings.assistant_name || ''}
+      />
+
+      {/* Morning Briefing Modal */}
+      <MorningBriefModal
+        open={morningBriefOpen}
+        onClose={() => setMorningBriefOpen(false)}
       />
 
       {/* Mobile Photo Upload Modal */}

@@ -1,5 +1,6 @@
 import { db, getSetting, setSetting } from '../db/database.js';
 import { getGoogleStatus, pushCreateEventToGoogle } from './googleCalendar.js';
+import { generateMorningBrief } from './morningBrief.js';
 import { recordGeminiUsage } from './usageTracker.js';
 
 // Rolling short-term conversation buffer (last 8 messages within 15 minutes) for natural follow-up questions
@@ -980,6 +981,16 @@ function buildPersonaHeader(): string {
 }
 
 export async function processAssistantMessage(prompt: string): Promise<AssistantResponse> {
+  if (/^\s*(good morning|morning brief(ing)?|give me (my|the) morning brief(ing)?)\s*[.!?]*$/i.test(prompt)) {
+    const brief = await generateMorningBrief();
+    recordConversationTurn(prompt, brief.script);
+    return {
+      reply: brief.script,
+      actions: [{ type: 'morning_brief', summary: 'Generated Morning Briefing' }],
+      usedGemini: true,
+    };
+  }
+
   const apiKey = getSetting('gemini_api_key', '').trim();
   const model = getSetting('gemini_model', 'gemini-flash-lite-latest').trim() || 'gemini-flash-lite-latest';
 

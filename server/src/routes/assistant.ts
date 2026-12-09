@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { google } from 'googleapis';
 import { db, getSetting, setSetting } from '../db/database.js';
 import { clearConversationHistory, processAssistantAudio, processAssistantMessage } from '../services/geminiAssistant.js';
+import { generateMorningBrief } from '../services/morningBrief.js';
 import { addSseClient, broadcastHubEvent } from '../services/hubEvents.js';
 import { getMonthlyUsageSummary, recordTtsUsage } from '../services/usageTracker.js';
 
@@ -50,6 +51,17 @@ assistantRouter.delete('/assistant/memories/:id', (req, res) => {
 assistantRouter.post('/assistant/clear-history', (_req, res) => {
   clearConversationHistory();
   res.json({ ok: true });
+});
+
+assistantRouter.post('/assistant/morning-brief', async (_req, res) => {
+  try {
+    const result = await generateMorningBrief();
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to generate morning briefing',
+    });
+  }
 });
 
 assistantRouter.post('/assistant/ask', async (req, res) => {
