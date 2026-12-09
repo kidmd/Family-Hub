@@ -131,6 +131,17 @@ export const App: React.FC = () => {
   const [puzzles, setPuzzles] = useState<TodayPuzzlesPayload | null>(null);
 
   const [overlayMode, setOverlayMode] = useState<'none' | 'photos' | 'newspaper' | 'sleep'>('none');
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)').matches : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 768px)');
+    const onChange = () => setIsMobile(mq.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [timersOpen, setTimersOpen] = useState(false);
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
@@ -313,6 +324,7 @@ export const App: React.FC = () => {
     const tick = setInterval(() => {
       const current = new Date();
       setNow(current);
+      if (isMobile) return;
 
       // Check scheduled sleep mode
       if (
@@ -343,6 +355,7 @@ export const App: React.FC = () => {
     settings.sleep_end,
     settings.screensaver_idle_minutes,
     settings.screensaver_style,
+    isMobile,
   ]);
 
   const nextEvent = useMemo(() => {
@@ -385,7 +398,7 @@ export const App: React.FC = () => {
     return () => clearInterval(chimeLoop);
   }, [ringingTimers]);
 
-  const navItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
+  const desktopNavItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: 'Home', icon: <Home size={22} /> },
     { id: 'calendar', label: 'Calendar', icon: <Calendar size={22} /> },
     { id: 'shopping', label: 'Shopping', icon: <ShoppingCart size={22} /> },
@@ -396,15 +409,27 @@ export const App: React.FC = () => {
     { id: 'puzzles', label: 'Puzzles', icon: <Puzzle size={22} /> },
   ];
 
+  const mobileNavItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'overview', label: 'Home', icon: <Home size={21} /> },
+    { id: 'calendar', label: 'Calendar', icon: <Calendar size={21} /> },
+    { id: 'shopping', label: 'Shopping', icon: <ShoppingCart size={21} /> },
+    { id: 'meals', label: 'Meals', icon: <UtensilsCrossed size={21} /> },
+    { id: 'todos', label: 'To-Dos', icon: <CheckSquare size={21} /> },
+  ];
+
+  const visibleNavItems = isMobile ? mobileNavItems : desktopNavItems;
+
   return (
     <div className="app-shell">
-      {/* Left Navigation Rail */}
+      {/* Bottom Navigation Rail */}
       <aside className="nav-rail">
-        <div className="nav-brand" onClick={() => setTab('overview')} title="Home">
-          🏰
-        </div>
+        {!isMobile && (
+          <div className="nav-brand" onClick={() => setTab('overview')} title="Home">
+            🏰
+          </div>
+        )}
         <nav className="nav-items">
-          {navItems.map((item) => (
+          {visibleNavItems.map((item) => (
             <button
               key={item.id}
               className={`nav-btn ${tab === item.id ? 'active' : ''}`}
@@ -414,35 +439,39 @@ export const App: React.FC = () => {
               <span>{item.label}</span>
             </button>
           ))}
-          <button
-            className={`nav-btn ${timersOpen || primaryActiveTimer ? 'active' : ''}`}
-            onClick={() => setTimersOpen(true)}
-            title="Kitchen Timers & Reminders"
-          >
-            <Timer size={22} />
-            <span>
-              {primaryActiveTimer
-                ? formatRemaining(getTimerRemainingSeconds(primaryActiveTimer, now.getTime()))
-                : 'Timers'}
-            </span>
-          </button>
-          <button
-            className={`nav-btn ${overlayMode === 'photos' ? 'active' : ''}`}
-            onClick={() => setOverlayMode('photos')}
-            title="Launch NAS Photo Frame"
-          >
-            <Image size={22} />
-            <span>Photos</span>
-          </button>
-          <button
-            className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}
-            onClick={() => setTab('settings')}
-            style={{ marginLeft: 'auto' }}
-            title="Settings"
-          >
-            <SettingsIcon size={22} />
-            <span>Settings</span>
-          </button>
+          {!isMobile && (
+            <>
+              <button
+                className={`nav-btn ${timersOpen || primaryActiveTimer ? 'active' : ''}`}
+                onClick={() => setTimersOpen(true)}
+                title="Kitchen Timers & Reminders"
+              >
+                <Timer size={22} />
+                <span>
+                  {primaryActiveTimer
+                    ? formatRemaining(getTimerRemainingSeconds(primaryActiveTimer, now.getTime()))
+                    : 'Timers'}
+                </span>
+              </button>
+              <button
+                className={`nav-btn ${overlayMode === 'photos' ? 'active' : ''}`}
+                onClick={() => setOverlayMode('photos')}
+                title="Launch NAS Photo Frame"
+              >
+                <Image size={22} />
+                <span>Photos</span>
+              </button>
+              <button
+                className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}
+                onClick={() => setTab('settings')}
+                style={{ marginLeft: 'auto' }}
+                title="Settings"
+              >
+                <SettingsIcon size={22} />
+                <span>Settings</span>
+              </button>
+            </>
+          )}
         </nav>
       </aside>
 
@@ -485,44 +514,59 @@ export const App: React.FC = () => {
               <span>
                 {weather.temperature}°{weather.units === 'celsius' ? 'C' : 'F'}
               </span>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                H:{weather.high}° L:{weather.low}°
-              </span>
+              {!isMobile && (
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  H:{weather.high}° L:{weather.low}°
+                </span>
+              )}
             </div>
           )}
 
-          <button
-            className="icon-btn"
-            style={{ background: 'linear-gradient(135deg, #f3be52 0%, #f7cf78 100%)', color: '#252b4a', borderColor: '#eab340' }}
-            onClick={() => setVoiceOpen(true)}
-            title={settings.assistant_name ? `Talk to ${settings.assistant_name}` : 'Talk to Family Hub & Google Gemini'}
-          >
-            <Mic size={18} />
-            <span>{settings.assistant_name?.trim() ? `Ask ${settings.assistant_name.trim()}` : 'Ask Gemini'}</span>
-          </button>
+          {isMobile ? (
+            <button
+              className="icon-btn"
+              onClick={() => setTab(tab === 'settings' ? 'overview' : 'settings')}
+              title="Settings"
+              style={{ padding: '0 10px' }}
+            >
+              <SettingsIcon size={18} />
+            </button>
+          ) : (
+            <>
+              <button
+                className="icon-btn"
+                style={{ background: 'linear-gradient(135deg, #f3be52 0%, #f7cf78 100%)', color: '#252b4a', borderColor: '#eab340' }}
+                onClick={() => setVoiceOpen(true)}
+                title={settings.assistant_name ? `Talk to ${settings.assistant_name}` : 'Talk to Family Hub & Google Gemini'}
+              >
+                <Mic size={18} />
+                <span>{settings.assistant_name?.trim() ? `Ask ${settings.assistant_name.trim()}` : 'Ask Gemini'}</span>
+              </button>
 
-          <button className="icon-btn" onClick={() => setOverlayMode('newspaper')} title="Launch Family Newspaper Screensaver">
-            <Newspaper size={18} />
-            <span>Gazette</span>
-          </button>
+              <button className="icon-btn" onClick={() => setOverlayMode('newspaper')} title="Launch Family Newspaper Screensaver">
+                <Newspaper size={18} />
+                <span>Gazette</span>
+              </button>
 
-          <button
-            className="icon-btn"
-            onClick={() => setOverlayMode('sleep')}
-            title="Night Sleep Clock"
-            style={{ padding: '0 12px' }}
-          >
-            <Moon size={18} />
-          </button>
+              <button
+                className="icon-btn"
+                onClick={() => setOverlayMode('sleep')}
+                title="Night Sleep Clock"
+                style={{ padding: '0 12px' }}
+              >
+                <Moon size={18} />
+              </button>
 
-          <div className="clock-pill">
-            <div className="clock-time">
-              {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-            </div>
-            <div className="clock-date">
-              {now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
-            </div>
-          </div>
+              <div className="clock-pill">
+                <div className="clock-time">
+                  {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                </div>
+                <div className="clock-date">
+                  {now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </header>
 
@@ -540,6 +584,7 @@ export const App: React.FC = () => {
             disney={disney}
             weather={weather}
             sports={sports}
+            isMobile={isMobile}
             onNavigate={setTab}
             onRefresh={refreshAll}
           />
@@ -549,6 +594,7 @@ export const App: React.FC = () => {
             events={events}
             members={members}
             googleStatus={googleStatus}
+            isMobile={isMobile}
             onRefresh={refreshAll}
           />
         )}

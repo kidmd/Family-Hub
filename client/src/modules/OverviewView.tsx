@@ -40,6 +40,7 @@ interface Props {
   disney: DisneyPayload | null;
   weather: WeatherData | null;
   sports: SportsTeamStatus[];
+  isMobile?: boolean;
   onNavigate: (tab: NavTab) => void;
   onRefresh: () => void;
 }
@@ -55,6 +56,7 @@ export const OverviewView: React.FC<Props> = ({
   disney,
   weather,
   sports,
+  isMobile = false,
   onNavigate,
   onRefresh,
 }) => {
@@ -102,9 +104,9 @@ export const OverviewView: React.FC<Props> = ({
 
   return (
     <div className="stack" style={{ paddingBottom: 24 }}>
-      {/* Top Row: All Active Countdowns Hero Banner + 5-Day Weather */}
+      {/* Top Row: All Active Countdowns Hero Banner (desktop/wall) + 5-Day Weather */}
       <div className="grid-2">
-        {(() => {
+        {!isMobile && (() => {
           const allBannerCountdowns: {
             key: string;
             id?: number;
@@ -582,7 +584,7 @@ export const OverviewView: React.FC<Props> = ({
               </div>
             ))}
 
-            {pinnedDoodles.length > 0 && (
+            {!isMobile && pinnedDoodles.length > 0 && (
               <div className="stack" style={{ gap: 8 }}>
                 {pinnedDoodles.map((d) => (
                   <div
@@ -608,8 +610,8 @@ export const OverviewView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Favorite Sports Teams Scoreboard */}
-      {sports.length > 0 && (
+      {/* Favorite Sports Teams Scoreboard (desktop/wall) */}
+      {!isMobile && sports.length > 0 && (
         <div className="card stack">
           <div className="card-header" style={{ marginBottom: 0 }}>
             <h3 className="card-title">🏆 Reinsvold Sports & Game Day</h3>

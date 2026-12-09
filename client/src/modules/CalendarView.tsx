@@ -10,6 +10,7 @@ interface Props {
   events: CalendarEvent[];
   members: FamilyMember[];
   googleStatus: GoogleStatus | null;
+  isMobile?: boolean;
   onRefresh: () => void;
 }
 
@@ -32,7 +33,7 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export const CalendarView: React.FC<Props> = ({ events, members, googleStatus, onRefresh }) => {
+export const CalendarView: React.FC<Props> = ({ events, members, googleStatus, isMobile = false, onRefresh }) => {
   const [viewMode, setViewMode] = useState<ViewMode>('week');
   const [cursor, setCursor] = useState(() => new Date());
   const [filterMember, setFilterMember] = useState<number | 'all' | 'rundisney'>('all');
@@ -270,22 +271,24 @@ export const CalendarView: React.FC<Props> = ({ events, members, googleStatus, o
               <RefreshCw size={15} /> {syncing ? 'Syncing...' : 'Sync Google'}
             </button>
           )}
-          <button
-            className="btn btn-sm"
-            onClick={() => {
-              setMagicError('');
-              setMagicEvents([]);
-              setMagicText('');
-              setMagicFileName('');
-              setMagicFileBase64('');
-              setMagicMimeType('');
-              setMagicMemberId('');
-              setMagicCalId(googleStatus?.calendars.find((c) => c.selected)?.id || '');
-              setMagicOpen(true);
-            }}
-          >
-            <Sparkles size={15} /> Magic Import
-          </button>
+          {isMobile && (
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                setMagicError('');
+                setMagicEvents([]);
+                setMagicText('');
+                setMagicFileName('');
+                setMagicFileBase64('');
+                setMagicMimeType('');
+                setMagicMemberId('');
+                setMagicCalId(googleStatus?.calendars.find((c) => c.selected)?.id || '');
+                setMagicOpen(true);
+              }}
+            >
+              <Sparkles size={15} /> Magic Import
+            </button>
+          )}
           <button className="btn btn-gold" onClick={() => openNewModal()}>
             <Plus size={18} /> Add Event
           </button>
