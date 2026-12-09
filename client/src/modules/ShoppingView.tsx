@@ -65,10 +65,11 @@ function getStoreAccent(name: string): { color: string; soft: string } {
 
 interface Props {
   lists: CustomList[];
+  isMobile?: boolean;
   onRefresh: () => void;
 }
 
-export const ShoppingView: React.FC<Props> = ({ lists, onRefresh }) => {
+export const ShoppingView: React.FC<Props> = ({ lists, isMobile = false, onRefresh }) => {
   const [activeListId, setActiveListId] = useState<number | null>(null);
   const [newItemName, setNewItemName] = useState('');
   const [newItemQty, setNewItemQty] = useState('');
@@ -274,7 +275,7 @@ export const ShoppingView: React.FC<Props> = ({ lists, onRefresh }) => {
         style={{
           display: 'grid',
           gridTemplateColumns: `repeat(${Math.min(Math.max(lists.length, 4), 5)}, minmax(0, 1fr))`,
-          gap: 12,
+          gap: isMobile ? 8 : 12,
         }}
       >
         {lists.map((l) => {
@@ -287,19 +288,55 @@ export const ShoppingView: React.FC<Props> = ({ lists, onRefresh }) => {
               type="button"
               onClick={() => setActiveListId(l.id)}
               className="store-tab-card"
+              title={l.name}
+              aria-label={`${l.name} (${remaining} items)`}
               style={{
                 borderColor: isSelected ? st.color : 'var(--border)',
                 background: isSelected ? st.soft : 'var(--surface)',
                 boxShadow: isSelected ? `0 8px 20px ${st.soft}` : 'var(--shadow)',
+                ...(isMobile
+                  ? {
+                      justifyContent: 'center',
+                      padding: '10px 4px',
+                      position: 'relative',
+                      gap: 0,
+                    }
+                  : {}),
               }}
             >
-              <span style={{ fontSize: 28 }}>{l.icon}</span>
-              <div style={{ textAlign: 'left', flex: 1 }}>
-                <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text)' }}>{l.name}</div>
-                <div style={{ fontSize: 12, color: isSelected ? st.color : 'var(--text-muted)', fontWeight: 700 }}>
-                  {remaining === 0 ? 'All set ✨' : `${remaining} item${remaining === 1 ? '' : 's'}`}
+              <span style={{ fontSize: isMobile ? 26 : 28, lineHeight: 1 }}>{l.icon}</span>
+              {isMobile ? (
+                remaining > 0 && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: 4,
+                      right: 5,
+                      minWidth: 18,
+                      height: 18,
+                      padding: '0 5px',
+                      borderRadius: 999,
+                      background: isSelected ? st.color : 'var(--navy)',
+                      color: '#ffffff',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      lineHeight: 1,
+                    }}
+                  >
+                    {remaining}
+                  </span>
+                )
+              ) : (
+                <div style={{ textAlign: 'left', flex: 1 }}>
+                  <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text)' }}>{l.name}</div>
+                  <div style={{ fontSize: 12, color: isSelected ? st.color : 'var(--text-muted)', fontWeight: 700 }}>
+                    {remaining === 0 ? 'All set ✨' : `${remaining} item${remaining === 1 ? '' : 's'}`}
+                  </div>
                 </div>
-              </div>
+              )}
             </button>
           );
         })}

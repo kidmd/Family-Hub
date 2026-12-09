@@ -34,8 +34,9 @@ function formatTime(iso: string): string {
 }
 
 export const CalendarView: React.FC<Props> = ({ events, members, googleStatus, isMobile = false, onRefresh }) => {
-  const [viewMode, setViewMode] = useState<ViewMode>('week');
+  const [viewMode, setViewMode] = useState<ViewMode>(() => (isMobile ? 'day' : 'week'));
   const [cursor, setCursor] = useState(() => new Date());
+  const [selectedMonthIso, setSelectedMonthIso] = useState(() => toLocalDateStr(new Date()));
   const [filterMember, setFilterMember] = useState<number | 'all' | 'rundisney'>('all');
   const [syncing, setSyncing] = useState(false);
 
@@ -232,73 +233,144 @@ export const CalendarView: React.FC<Props> = ({ events, members, googleStatus, i
     viewMode === 'month'
       ? cursor.toLocaleDateString([], { month: 'long', year: 'numeric' })
       : viewMode === 'week'
-      ? `${weekDays[0].toLocaleDateString([], { month: 'short', day: 'numeric' })} – ${weekDays[6].toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}`
-      : cursor.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+      ? `${weekDays[0].toLocaleDateString([], { month: 'short', day: 'numeric' })} – ${weekDays[6].toLocaleDateString([], { month: 'short', day: 'numeric', ...(isMobile ? {} : { year: 'numeric' }) })}`
+      : cursor.toLocaleDateString([], isMobile ? { weekday: 'short', month: 'short', day: 'numeric' } : { weekday: 'long', month: 'long', day: 'numeric' });
 
   return (
-    <div className="stack" style={{ height: '100%' }}>
+    <div className="stack" style={{ height: '100%', gap: isMobile ? 10 : undefined }}>
       {/* Toolbar */}
-      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-        <div className="row">
-          <button className="btn btn-sm" onClick={() => navigate(-1)}>
-            <ChevronLeft size={18} />
-          </button>
-          <button className="btn btn-sm" onClick={() => setCursor(new Date())}>
-            Today
-          </button>
-          <button className="btn btn-sm" onClick={() => navigate(1)}>
-            <ChevronRight size={18} />
-          </button>
-          <h2 style={{ margin: '0 0 0 8px', fontFamily: 'var(--font-display)', fontSize: 22 }}>
-            {headerLabel}
-          </h2>
-        </div>
-
-        <div className="row" style={{ flexWrap: 'wrap' }}>
-          <div className="row" style={{ gap: 4 }}>
-            {(['day', 'week', 'month'] as ViewMode[]).map((m) => (
-              <button
-                key={m}
-                className={`pill ${viewMode === m ? 'active' : ''}`}
-                onClick={() => setViewMode(m)}
-              >
-                {m.charAt(0).toUpperCase() + m.slice(1)}
+      {isMobile ? (
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="row" style={{ justifyContent: 'space-between', gap: 6 }}>
+            <div className="row" style={{ gap: 4 }}>
+              <button className="btn btn-sm" style={{ padding: '0 8px' }} onClick={() => navigate(-1)} aria-label="Previous">
+                <ChevronLeft size={18} />
               </button>
-            ))}
+              <button
+                className="btn btn-sm"
+                style={{ padding: '0 10px', fontSize: 12 }}
+                onClick={() => {
+                  const d = new Date();
+                  setCursor(d);
+                  setSelectedMonthIso(toLocalDateStr(d));
+                }}
+              >
+                Today
+              </button>
+              <button className="btn btn-sm" style={{ padding: '0 8px' }} onClick={() => navigate(1)} aria-label="Next">
+                <ChevronRight size={18} />
+              </button>
+            </div>
+            <h2 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 17, textAlign: 'right' }}>
+              {headerLabel}
+            </h2>
           </div>
-          {googleStatus?.connected && (
-            <button className="btn btn-sm" onClick={handleGoogleSync} disabled={syncing}>
-              <RefreshCw size={15} /> {syncing ? 'Syncing...' : 'Sync Google'}
-            </button>
-          )}
-          {isMobile && (
-            <button
-              className="btn btn-sm"
-              onClick={() => {
-                setMagicError('');
-                setMagicEvents([]);
-                setMagicText('');
-                setMagicFileName('');
-                setMagicFileBase64('');
-                setMagicMimeType('');
-                setMagicMemberId('');
-                setMagicCalId(googleStatus?.calendars.find((c) => c.selected)?.id || '');
-                setMagicOpen(true);
-              }}
-            >
-              <Sparkles size={15} /> Magic Import
-            </button>
-          )}
-          <button className="btn btn-gold" onClick={() => openNewModal()}>
-            <Plus size={18} /> Add Event
-          </button>
-        </div>
-      </div>
 
-      {/* Member Filter Pills (Default: Everyone; tap any to focus just that view) */}
-      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div className="row" style={{ justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+            <div className="row" style={{ gap: 4 }}>
+              {(['day', 'week', 'month'] as ViewMode[]).map((m) => (
+                <button
+                  key={m}
+                  className={`pill ${viewMode === m ? 'active' : ''}`}
+                  style={{ padding: '5px 11px', fontSize: 12 }}
+                  onClick={() => setViewMode(m)}
+                >
+                  {m.charAt(0).toUpperCase() + m.slice(1)}
+                </button>
+              ))}
+            </div>
+            <div className="row" style={{ gap: 6 }}>
+              {googleStatus?.connected && (
+                <button
+                  className="btn btn-sm"
+                  style={{ padding: '0 9px' }}
+                  onClick={handleGoogleSync}
+                  disabled={syncing}
+                  title="Sync Google Calendar"
+                >
+                  <RefreshCw size={14} />
+                </button>
+              )}
+              <button
+                className="btn btn-sm"
+                style={{ padding: '0 10px', fontSize: 12 }}
+                onClick={() => {
+                  setMagicError('');
+                  setMagicEvents([]);
+                  setMagicText('');
+                  setMagicFileName('');
+                  setMagicFileBase64('');
+                  setMagicMimeType('');
+                  setMagicMemberId('');
+                  setMagicCalId(googleStatus?.calendars.find((c) => c.selected)?.id || '');
+                  setMagicOpen(true);
+                }}
+              >
+                <Sparkles size={14} /> Import
+              </button>
+              <button
+                className="btn btn-sm btn-gold"
+                style={{ padding: '0 11px', fontSize: 12 }}
+                onClick={() => openNewModal(viewMode === 'month' ? selectedMonthIso : toLocalDateStr(cursor))}
+              >
+                <Plus size={15} /> Add
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+          <div className="row">
+            <button className="btn btn-sm" onClick={() => navigate(-1)}>
+              <ChevronLeft size={18} />
+            </button>
+            <button className="btn btn-sm" onClick={() => setCursor(new Date())}>
+              Today
+            </button>
+            <button className="btn btn-sm" onClick={() => navigate(1)}>
+              <ChevronRight size={18} />
+            </button>
+            <h2 style={{ margin: '0 0 0 8px', fontFamily: 'var(--font-display)', fontSize: 22 }}>
+              {headerLabel}
+            </h2>
+          </div>
+
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <div className="row" style={{ gap: 4 }}>
+              {(['day', 'week', 'month'] as ViewMode[]).map((m) => (
+                <button
+                  key={m}
+                  className={`pill ${viewMode === m ? 'active' : ''}`}
+                  onClick={() => setViewMode(m)}
+                >
+                  {m.charAt(0).toUpperCase() + m.slice(1)}
+                </button>
+              ))}
+            </div>
+            {googleStatus?.connected && (
+              <button className="btn btn-sm" onClick={handleGoogleSync} disabled={syncing}>
+                <RefreshCw size={15} /> {syncing ? 'Syncing...' : 'Sync Google'}
+              </button>
+            )}
+            <button className="btn btn-gold" onClick={() => openNewModal()}>
+              <Plus size={18} /> Add Event
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Member Filter Pills (Default: Everyone; horizontally scrollable on mobile) */}
+      <div
+        className="row"
+        style={
+          isMobile
+            ? { flexWrap: 'nowrap', overflowX: 'auto', gap: 6, paddingBottom: 2, WebkitOverflowScrolling: 'touch' }
+            : { flexWrap: 'wrap', gap: 8 }
+        }
+      >
         <button
           className={`pill ${filterMember === 'all' ? 'active' : ''}`}
+          style={isMobile ? { flexShrink: 0, padding: '5px 10px', fontSize: 12 } : undefined}
           onClick={() => setFilterMember('all')}
         >
           ✨ Everyone
@@ -307,7 +379,10 @@ export const CalendarView: React.FC<Props> = ({ events, members, googleStatus, i
           <button
             key={m.id}
             className={`pill ${filterMember === m.id ? 'active' : ''}`}
-            style={filterMember !== m.id ? { borderColor: m.color } : { background: m.color, borderColor: m.color, color: '#ffffff' }}
+            style={{
+              ...(filterMember !== m.id ? { borderColor: m.color } : { background: m.color, borderColor: m.color, color: '#ffffff' }),
+              ...(isMobile ? { flexShrink: 0, padding: '5px 10px', fontSize: 12 } : {}),
+            }}
             onClick={() => setFilterMember((prev) => (prev === m.id ? 'all' : m.id))}
           >
             <span>{m.avatar}</span> {m.name}
@@ -315,166 +390,360 @@ export const CalendarView: React.FC<Props> = ({ events, members, googleStatus, i
         ))}
         <button
           className={`pill ${filterMember === 'rundisney' ? 'active' : ''}`}
-          style={filterMember !== 'rundisney' ? { borderColor: 'var(--gold)' } : undefined}
+          style={{
+            ...(filterMember !== 'rundisney' ? { borderColor: 'var(--gold)' } : {}),
+            ...(isMobile ? { flexShrink: 0, padding: '5px 10px', fontSize: 12 } : {}),
+          }}
           onClick={() => setFilterMember((prev) => (prev === 'rundisney' ? 'all' : 'rundisney'))}
         >
-          🏃 runDisney Training
+          🏃 runDisney
         </button>
       </div>
 
-      {/* WEEK VIEW (Skylight Style Columns) */}
-      {viewMode === 'week' && (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-            gap: 10,
-            flex: 1,
-            minHeight: 460,
-          }}
-        >
-          {weekDays.map((d) => {
-            const iso = toLocalDateStr(d);
-            const isToday = iso === todayStr;
-            const dayEvents = eventsForDate(iso);
-            return (
-              <div
-                key={iso}
-                className="card"
-                style={{
-                  padding: 12,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  borderColor: isToday ? 'var(--gold)' : 'var(--border)',
-                  borderWidth: isToday ? 2 : 1,
-                }}
-              >
-                <div
-                  className="row"
-                  style={{ justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: 8 }}
-                >
-                  <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {d.toLocaleDateString([], { weekday: 'short' })}
-                    </div>
-                    <div style={{ fontSize: 22, fontWeight: 700, color: isToday ? 'var(--gold)' : 'var(--text)' }}>
-                      {d.getDate()}
-                    </div>
-                  </div>
-                  <button
-                    className="btn btn-sm"
-                    style={{ minHeight: 30, padding: '0 8px' }}
-                    onClick={() => openNewModal(iso)}
-                    title="Add event"
-                  >
-                    +
-                  </button>
-                </div>
-
-                <div className="stack" style={{ gap: 6, flex: 1, overflowY: 'auto' }}>
-                  {dayEvents.map((ev) => {
-                    const color = getEventColor(ev);
-                    return (
-                      <div
-                        key={ev.id}
-                        onClick={() => openEditModal(ev)}
-                        style={{
-                          padding: '8px 10px',
-                          borderRadius: 12,
-                          background: `${color}1A`,
-                          borderLeft: `4px solid ${color}`,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {!ev.all_day && (
-                          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>
-                            {formatTime(ev.start_time)}
-                          </div>
-                        )}
-                        <div style={{ fontSize: 13, fontWeight: 700, marginTop: ev.all_day ? 0 : 2 }}>
-                          {ev.is_rundisney ? '🏃 ' : ''}
-                          {formatEventTitle(ev)}
-                        </div>
-                        {ev.location && !shouldHideEventLocation(ev) && (
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>📍 {ev.location}</div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* MONTH VIEW */}
-      {viewMode === 'month' && (
-        <div className="card" style={{ padding: 12, flex: 1 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBottom: 8 }}>
-            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-              <div key={d} style={{ textAlign: 'center', fontWeight: 700, fontSize: 12, color: 'var(--text-muted)' }}>
-                {d}
-              </div>
-            ))}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6 }}>
-            {monthDays.map((d) => {
+      {/* WEEK VIEW (Vertical Agenda on Mobile; Skylight Columns on Desktop) */}
+      {viewMode === 'week' &&
+        (isMobile ? (
+          <div className="stack" style={{ gap: 8, flex: 1 }}>
+            {weekDays.map((d) => {
               const iso = toLocalDateStr(d);
-              const inMonth = d.getMonth() === cursor.getMonth();
               const isToday = iso === todayStr;
               const dayEvents = eventsForDate(iso);
               return (
                 <div
                   key={iso}
-                  onClick={() => {
-                    if (dayEvents.length > 0) setExpandedDate(iso);
-                    else openNewModal(iso);
-                  }}
+                  className="card"
                   style={{
-                    minHeight: 96,
-                    padding: 8,
-                    borderRadius: 12,
-                    background: isToday ? 'var(--gold-soft)' : 'var(--bg)',
-                    border: isToday ? '2px solid var(--gold)' : '1px solid var(--border)',
-                    opacity: inMonth ? 1 : 0.45,
-                    cursor: 'pointer',
+                    padding: '10px 12px',
+                    borderColor: isToday ? 'var(--gold)' : 'var(--border)',
+                    borderWidth: isToday ? 2 : 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
                   }}
                 >
-                  <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>{d.getDate()}</div>
-                  <div className="stack" style={{ gap: 3 }}>
-                    {dayEvents.slice(0, 3).map((ev) => (
-                      <div
-                        key={ev.id}
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 600,
-                          padding: '2px 6px',
-                          borderRadius: 6,
-                          background: getEventColor(ev),
-                          color: '#ffffff',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {ev.is_rundisney ? '🏃 ' : ''}
-                        {formatEventTitle(ev)}
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div
+                      style={{
+                        fontWeight: 800,
+                        fontSize: 14,
+                        color: isToday ? 'var(--gold)' : 'var(--text)',
+                        cursor: 'pointer',
+                      }}
+                      onClick={() => {
+                        setCursor(d);
+                        setViewMode('day');
+                      }}
+                    >
+                      {d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
+                      {isToday ? ' · Today' : ''}
+                    </div>
+                    <button
+                      className="btn btn-sm"
+                      style={{ minHeight: 28, padding: '0 8px', fontSize: 13 }}
+                      onClick={() => openNewModal(iso)}
+                      title="Add event"
+                    >
+                      +
+                    </button>
+                  </div>
+                  {dayEvents.length === 0 ? (
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>No events</div>
+                  ) : (
+                    <div className="stack" style={{ gap: 6 }}>
+                      {dayEvents.map((ev) => {
+                        const color = getEventColor(ev);
+                        return (
+                          <div
+                            key={ev.id}
+                            onClick={() => openEditModal(ev)}
+                            style={{
+                              padding: '8px 10px',
+                              borderRadius: 10,
+                              background: `${color}1A`,
+                              borderLeft: `4px solid ${color}`,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
+                              <span style={{ fontSize: 13.5, fontWeight: 700 }}>
+                                {ev.is_rundisney ? '🏃 ' : ''}
+                                {formatEventTitle(ev)}
+                              </span>
+                              <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)', flexShrink: 0 }}>
+                                {ev.all_day ? 'All Day' : formatTime(ev.start_time)}
+                              </span>
+                            </div>
+                            {ev.location && !shouldHideEventLocation(ev) && (
+                              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>📍 {ev.location}</div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+              gap: 10,
+              flex: 1,
+              minHeight: 460,
+            }}
+          >
+            {weekDays.map((d) => {
+              const iso = toLocalDateStr(d);
+              const isToday = iso === todayStr;
+              const dayEvents = eventsForDate(iso);
+              return (
+                <div
+                  key={iso}
+                  className="card"
+                  style={{
+                    padding: 12,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    borderColor: isToday ? 'var(--gold)' : 'var(--border)',
+                    borderWidth: isToday ? 2 : 1,
+                  }}
+                >
+                  <div
+                    className="row"
+                    style={{ justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: 8 }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                        {d.toLocaleDateString([], { weekday: 'short' })}
                       </div>
-                    ))}
-                    {dayEvents.length > 3 && (
-                      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--navy)', marginTop: 1 }}>
-                        +{dayEvents.length - 3} more
+                      <div style={{ fontSize: 22, fontWeight: 700, color: isToday ? 'var(--gold)' : 'var(--text)' }}>
+                        {d.getDate()}
                       </div>
-                    )}
+                    </div>
+                    <button
+                      className="btn btn-sm"
+                      style={{ minHeight: 30, padding: '0 8px' }}
+                      onClick={() => openNewModal(iso)}
+                      title="Add event"
+                    >
+                      +
+                    </button>
+                  </div>
+
+                  <div className="stack" style={{ gap: 6, flex: 1, overflowY: 'auto' }}>
+                    {dayEvents.map((ev) => {
+                      const color = getEventColor(ev);
+                      return (
+                        <div
+                          key={ev.id}
+                          onClick={() => openEditModal(ev)}
+                          style={{
+                            padding: '8px 10px',
+                            borderRadius: 12,
+                            background: `${color}1A`,
+                            borderLeft: `4px solid ${color}`,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {!ev.all_day && (
+                            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>
+                              {formatTime(ev.start_time)}
+                            </div>
+                          )}
+                          <div style={{ fontSize: 13, fontWeight: 700, marginTop: ev.all_day ? 0 : 2 }}>
+                            {ev.is_rundisney ? '🏃 ' : ''}
+                            {formatEventTitle(ev)}
+                          </div>
+                          {ev.location && !shouldHideEventLocation(ev) && (
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>📍 {ev.location}</div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               );
             })}
           </div>
-        </div>
-      )}
+        ))}
+
+      {/* MONTH VIEW (Compact Dot Grid + Selected Day List on Mobile; Full Grid on Desktop) */}
+      {viewMode === 'month' &&
+        (isMobile ? (
+          <div className="stack" style={{ gap: 10, flex: 1 }}>
+            <div className="card" style={{ padding: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, marginBottom: 6 }}>
+                {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+                  <div key={i} style={{ textAlign: 'center', fontWeight: 700, fontSize: 11, color: 'var(--text-muted)' }}>
+                    {d}
+                  </div>
+                ))}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
+                {monthDays.map((d) => {
+                  const iso = toLocalDateStr(d);
+                  const inMonth = d.getMonth() === cursor.getMonth();
+                  const isToday = iso === todayStr;
+                  const isSelected = iso === selectedMonthIso;
+                  const dayEvents = eventsForDate(iso);
+                  return (
+                    <button
+                      key={iso}
+                      type="button"
+                      onClick={() => setSelectedMonthIso(iso)}
+                      style={{
+                        minHeight: 44,
+                        padding: '4px 2px',
+                        borderRadius: 10,
+                        background: isSelected ? 'var(--navy)' : isToday ? 'var(--gold-soft)' : 'var(--bg)',
+                        color: isSelected ? '#ffffff' : 'var(--text)',
+                        border: isToday && !isSelected ? '1.5px solid var(--gold)' : '1px solid var(--border)',
+                        opacity: inMonth ? 1 : 0.4,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <span style={{ fontWeight: 700, fontSize: 13 }}>{d.getDate()}</span>
+                      <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', justifyContent: 'center', minHeight: 6 }}>
+                        {dayEvents.slice(0, 4).map((ev) => (
+                          <span
+                            key={ev.id}
+                            style={{
+                              width: 5,
+                              height: 5,
+                              borderRadius: '50%',
+                              background: isSelected ? '#f6dc95' : getEventColor(ev),
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Selected Day Events List below Month Grid */}
+            <div className="card stack" style={{ padding: 12, gap: 8 }}>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <strong style={{ fontSize: 14 }}>
+                  {new Date(`${selectedMonthIso}T12:00:00`).toLocaleDateString([], {
+                    weekday: 'long',
+                    month: 'short',
+                    day: 'numeric',
+                  })}
+                </strong>
+                <button className="btn btn-sm btn-gold" onClick={() => openNewModal(selectedMonthIso)}>
+                  <Plus size={14} /> Add
+                </button>
+              </div>
+              {eventsForDate(selectedMonthIso).length === 0 ? (
+                <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No events scheduled.</div>
+              ) : (
+                eventsForDate(selectedMonthIso).map((ev) => {
+                  const color = getEventColor(ev);
+                  return (
+                    <div
+                      key={ev.id}
+                      onClick={() => openEditModal(ev)}
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        background: `${color}1A`,
+                        borderLeft: `4px solid ${color}`,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
+                        <span style={{ fontSize: 13.5, fontWeight: 700 }}>
+                          {ev.is_rundisney ? '🏃 ' : ''}
+                          {formatEventTitle(ev)}
+                        </span>
+                        <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)', flexShrink: 0 }}>
+                          {ev.all_day ? 'All Day' : formatTime(ev.start_time)}
+                        </span>
+                      </div>
+                      {ev.location && !shouldHideEventLocation(ev) && (
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>📍 {ev.location}</div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="card" style={{ padding: 12, flex: 1 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBottom: 8 }}>
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+                <div key={d} style={{ textAlign: 'center', fontWeight: 700, fontSize: 12, color: 'var(--text-muted)' }}>
+                  {d}
+                </div>
+              ))}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6 }}>
+              {monthDays.map((d) => {
+                const iso = toLocalDateStr(d);
+                const inMonth = d.getMonth() === cursor.getMonth();
+                const isToday = iso === todayStr;
+                const dayEvents = eventsForDate(iso);
+                return (
+                  <div
+                    key={iso}
+                    onClick={() => {
+                      if (dayEvents.length > 0) setExpandedDate(iso);
+                      else openNewModal(iso);
+                    }}
+                    style={{
+                      minHeight: 96,
+                      padding: 8,
+                      borderRadius: 12,
+                      background: isToday ? 'var(--gold-soft)' : 'var(--bg)',
+                      border: isToday ? '2px solid var(--gold)' : '1px solid var(--border)',
+                      opacity: inMonth ? 1 : 0.45,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>{d.getDate()}</div>
+                    <div className="stack" style={{ gap: 3 }}>
+                      {dayEvents.slice(0, 3).map((ev) => (
+                        <div
+                          key={ev.id}
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 600,
+                            padding: '2px 6px',
+                            borderRadius: 6,
+                            background: getEventColor(ev),
+                            color: '#ffffff',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {ev.is_rundisney ? '🏃 ' : ''}
+                          {formatEventTitle(ev)}
+                        </div>
+                      ))}
+                      {dayEvents.length > 3 && (
+                        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--navy)', marginTop: 1 }}>
+                          +{dayEvents.length - 3} more
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
 
       {/* DAY VIEW */}
       {viewMode === 'day' && (
