@@ -12,8 +12,11 @@ export interface MonthlyUsageSummary {
   ttsWavenetChars: number;
   ttsStandardChars: number;
   totalTtsChars: number;
+  sttRequests: number;
+  sttSeconds: number;
   estimatedGeminiUsd: number;
   estimatedTtsUsd: number;
+  estimatedSttUsd: number;
   estimatedTotalUsd: number;
 }
 
@@ -78,6 +81,24 @@ export function recordTtsUsage(opts: { voiceName: string; charCount: number }): 
   }
 }
 
+export function recordSttUsage(opts: { durationSeconds: number }): void {
+  try {
+    const monthKey = getCurrentMonthKey();
+    const secs = Math.max(1, Math.round(opts.durationSeconds || 0));
+    db.prepare(
+      `INSERT INTO api_usage_monthly
+        (month_key, stt_requests, stt_seconds, updated_at)
+       VALUES (?, 1, ?, datetime('now'))
+       ON CONFLICT(month_key) DO UPDATE SET
+        stt_requests = stt_requests + 1,
+        stt_seconds = stt_seconds + excluded.stt_seconds,
+        updated_at = datetime('now')`
+    ).run(monthKey, secs);
+  } catch {
+    // non-fatal
+  }
+}
+
 export function getMonthlyUsageSummary(monthKey = getCurrentMonthKey()): MonthlyUsageSummary {
   const row = db.prepare('SELECT * FROM api_usage_monthly WHERE month_key = ?').get(monthKey) as
     | {
@@ -90,6 +111,8 @@ export function getMonthlyUsageSummary(monthKey = getCurrentMonthKey()): Monthly
         tts_neural_chars: number;
         tts_wavenet_chars: number;
         tts_standard_chars: number;
+        stt_requests?: number;
+        stt_seconds?: number;
       }
     | undefined;
 
@@ -103,6 +126,8 @@ export function getMonthlyUsageSummary(monthKey = getCurrentMonthKey()): Monthly
   const ttsWavenetChars = row?.tts_wavenet_chars ?? 0;
   const ttsStandardChars = row?.tts_standard_chars ?? 0;
   const totalTtsChars = ttsChirpChars + ttsNeuralChars + ttsWavenetChars + ttsStandardChars;
+  const sttRequests = row?.stt_requests ?? 0;
+  const sttSeconds = row?.stt_seconds ?? 0;
 
   // Estimated Gemini Flash-Lite cost: ~$0.10 / 1M input tokens, ~$0.40 / 1M output tokens
   const estimatedGeminiUsd =
@@ -114,6 +139,9 @@ export function getMonthlyUsageSummary(monthKey = getCurrentMonthKey()): Monthly
     (Math.max(0, ttsNeuralChars - 1_000_000) / 1_000_000) * 16 +
     (Math.max(0, ttsWavenetChars - 4_000_000) / 1_000_000) * 4 +
     (Math.max(0, ttsStandardChars - 4_000_000) / 1_000_000) * 4;
+
+  // Google Cloud STT V1 monthly free tier: 60 minutes (3,600s) free, then $0.016/min
+  const estimatedSttUsd = (Math.max(0, sttSeconds - 3600) / 60) * 0.016;
 
   return {
     monthKey,
@@ -127,8 +155,11 @@ export function getMonthlyUsageSummary(monthKey = getCurrentMonthKey()): Monthly
     ttsWavenetChars,
     ttsStandardChars,
     totalTtsChars,
+    sttRequests,
+    sttSeconds,
     estimatedGeminiUsd,
     estimatedTtsUsd,
-    estimatedTotalUsd: estimatedGeminiUsd + estimatedTtsUsd,
+    estimatedSttUsd,
+    estimatedTotalUsd: estimatedGeminiUsd + estimatedTtsUsd + estimatedSttUsd,
   };
 }

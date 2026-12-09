@@ -4,7 +4,7 @@ import { db, getSetting, setSetting } from '../db/database.js';
 import { clearConversationHistory, processAssistantAudio, processAssistantMessage } from '../services/geminiAssistant.js';
 import { generateMorningBrief } from '../services/morningBrief.js';
 import { addSseClient, broadcastHubEvent } from '../services/hubEvents.js';
-import { getMonthlyUsageSummary, recordTtsUsage } from '../services/usageTracker.js';
+import { getMonthlyUsageSummary, recordSttUsage, recordTtsUsage } from '../services/usageTracker.js';
 
 export const assistantRouter = Router();
 
@@ -329,6 +329,9 @@ assistantRouter.post('/assistant/stt', async (req, res) => {
       .map((r) => r.alternatives?.[0]?.transcript || '')
       .join(' ')
       .trim();
+    const rawBytes = Buffer.from(audioBase64, 'base64').length;
+    const durationSeconds = Math.max(1, Math.round(Math.max(0, rawBytes - 44) / (sampleRateHertz * 2)));
+    recordSttUsage({ durationSeconds });
     res.json({ transcript });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'STT error' });

@@ -281,6 +281,18 @@ export function initDatabase() {
     // column already exists
   }
 
+  try {
+    db.exec('ALTER TABLE api_usage_monthly ADD COLUMN stt_requests INTEGER NOT NULL DEFAULT 0');
+  } catch {
+    // column already exists
+  }
+
+  try {
+    db.exec('ALTER TABLE api_usage_monthly ADD COLUMN stt_seconds INTEGER NOT NULL DEFAULT 0');
+  } catch {
+    // column already exists
+  }
+
   seedDefaults();
 }
 
