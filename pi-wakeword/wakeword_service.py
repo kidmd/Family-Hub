@@ -76,6 +76,22 @@ def speak_reply(text: str):
         subprocess.run(["espeak-ng", "-s", "155", text], check=False)
     elif shutil.which("espeak"):
         subprocess.run(["espeak", "-s", "155", text], check=False)
+    elif sys.platform == "win32":
+        spoken = (
+            text.replace("Reinsvold's", "Rhinesvold's")
+            .replace("reinsvold's", "Rhinesvold's")
+            .replace("Reinsvolds", "Rhinesvolds")
+            .replace("reinsvolds", "Rhinesvolds")
+            .replace("Reinsvold", "Rhinesvold")
+            .replace("reinsvold", "Rhinesvold")
+        )
+        safe = spoken.replace("'", "''")
+        ps_cmd = (
+            "Add-Type -AssemblyName System.Speech; "
+            "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+            f"$s.Speak('{safe}')"
+        )
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], check=False)
 
 
 def record_until_silence(device_index):
