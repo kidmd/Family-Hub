@@ -415,7 +415,7 @@ def listen_and_stream_transcribe(device_index, wait_for_speech_seconds: float = 
 def send_text_to_hub(transcript: str):
     res = requests.post(
         f"{HUB_URL}/api/assistant/ask",
-        json={"message": transcript},
+        json={"message": transcript, "broadcast": True},
         timeout=30,
     )
     res.raise_for_status()
@@ -441,7 +441,7 @@ def send_audio_to_hub(wav_bytes: bytes):
                 print(f"🗣️ Whisper ({time.time() - t0:.2f}s): {transcript}")
                 res = requests.post(
                     f"{HUB_URL}/api/assistant/ask",
-                    json={"message": transcript},
+                    json={"message": transcript, "broadcast": True},
                     timeout=30,
                 )
                 res.raise_for_status()

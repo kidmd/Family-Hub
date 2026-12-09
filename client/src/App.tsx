@@ -158,6 +158,7 @@ export const App: React.FC = () => {
   const [photoUploadOpen, setPhotoUploadOpen] = useState(false);
   const [magicImportSignal, setMagicImportSignal] = useState(0);
   const [liveToast, setLiveToast] = useState('');
+  const liveToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const announcedTimersRef = useRef<Set<number>>(new Set());
   const sleepSnoozeUntil = useRef<number>(0);
   const lastActivity = useRef<number>(Date.now());
@@ -307,12 +308,14 @@ export const App: React.FC = () => {
             lastActivity.current = Date.now();
             setOverlayMode((prev) => (prev === 'photos' || prev === 'newspaper' ? 'none' : prev));
             refreshAll();
-            const summary =
-              msg.actions && msg.actions.length > 0
+            const spokenText =
+              (msg.reply && msg.reply.trim()) ||
+              (msg.actions && msg.actions.length > 0
                 ? msg.actions.map((a) => a.summary).join(' · ')
-                : msg.reply || 'Updated!';
-            setLiveToast(`🎙️ ${summary}`);
-            setTimeout(() => setLiveToast(''), 5500);
+                : 'Updated!');
+            setLiveToast(`🎙️ ${spokenText}`);
+            if (liveToastTimerRef.current) clearTimeout(liveToastTimerRef.current);
+            liveToastTimerRef.current = setTimeout(() => setLiveToast(''), 14000);
           }
         } catch {
           // ignore malformed SSE
@@ -671,6 +674,8 @@ export const App: React.FC = () => {
       {/* Live Toast from Hands-Free Wake Word */}
       {liveToast && (
         <div
+          onClick={() => setLiveToast('')}
+          title="Click to dismiss"
           style={{
             position: 'fixed',
             top: 86,
@@ -679,13 +684,16 @@ export const App: React.FC = () => {
             zIndex: 180,
             background: 'linear-gradient(135deg, #273063 0%, #484f91 100%)',
             color: '#ffe8a3',
-            padding: '12px 22px',
-            borderRadius: 999,
+            padding: '14px 24px',
+            borderRadius: 18,
             border: '2px solid var(--gold)',
             boxShadow: '0 12px 32px rgba(25, 29, 62, 0.35)',
             fontWeight: 700,
-            fontSize: 15,
-            maxWidth: '90vw',
+            fontSize: 16,
+            lineHeight: 1.45,
+            textAlign: 'center',
+            maxWidth: 'min(760px, 92vw)',
+            cursor: 'pointer',
           }}
         >
           {liveToast}

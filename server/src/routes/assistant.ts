@@ -73,9 +73,10 @@ assistantRouter.post('/assistant/morning-brief', async (_req, res) => {
 assistantRouter.post('/assistant/ask', async (req, res) => {
   try {
     const message = String(req.body?.message || '').trim();
+    const shouldBroadcast = Boolean(req.body?.broadcast);
     if (!message) return res.status(400).json({ error: 'Message is required' });
     const result = await processAssistantMessage(message);
-    if (result.actions.length > 0) {
+    if (shouldBroadcast || result.actions.length > 0) {
       broadcastHubEvent({ type: 'assistant_action', reply: result.reply, actions: result.actions });
     }
     res.json(result);
