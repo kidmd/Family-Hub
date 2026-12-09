@@ -76,6 +76,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
   ]);
 
   const [liveTranscript, setLiveTranscript] = useState('');
+  const [micError, setMicError] = useState('');
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const transcriptRef = useRef('');
   const listeningRef = useRef(false);
@@ -187,8 +188,12 @@ export const VoiceAssistantModal: React.FC<Props> = ({
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
     };
     const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!SpeechRec) return;
+    if (!SpeechRec) {
+      setMicError('Voice recognition is not supported in this browser. Type your question below.');
+      return;
+    }
 
+    setMicError('');
     const rec = new SpeechRec();
     rec.lang = 'en-US';
     rec.continuous = true;
@@ -223,6 +228,18 @@ export const VoiceAssistantModal: React.FC<Props> = ({
       listeningRef.current = false;
       setListening(false);
       if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        const isInsecure = typeof window !== 'undefined' && !window.isSecureContext;
+        setMicError(
+          isInsecure
+            ? 'Microphone is blocked by browser security on non-localhost http:// pages. Use https:// (or localhost), or type your question below.'
+            : 'Microphone permission was denied. Allow mic access in your browser address bar, or type below.'
+        );
+      } else if (e.error === 'audio-capture') {
+        setMicError('No microphone detected on this device.');
+      } else {
+        setMicError(`Voice error (${e.error}). Try typing your question below.`);
+      }
     };
 
     rec.onend = () => {
@@ -239,7 +256,13 @@ export const VoiceAssistantModal: React.FC<Props> = ({
     recognitionRef.current = rec;
     listeningRef.current = true;
     setListening(true);
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      listeningRef.current = false;
+      setListening(false);
+      setMicError('Unable to start microphone. Type your question below.');
+    }
   };
 
   return (
@@ -396,6 +419,22 @@ export const VoiceAssistantModal: React.FC<Props> = ({
             </div>
           )}
         </div>
+
+        {micError && (
+          <div
+            style={{
+              fontSize: 12.5,
+              color: '#b91c1c',
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              borderRadius: 12,
+              padding: '8px 12px',
+              fontWeight: 600,
+            }}
+          >
+            {micError}
+          </div>
+        )}
 
         {/* Quick Example Chips */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
