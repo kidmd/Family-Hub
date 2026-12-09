@@ -137,7 +137,7 @@ coreRouter.post('/photos/upload', async (req, res) => {
     if (files.length === 0) {
       return res.status(400).json({ error: 'Select at least one photo to upload.' });
     }
-    const saved: { id: string; name: string; savedTo: 'nas' | 'local' }[] = [];
+    const saved: { id: string; name: string; savedTo: 'shared' }[] = [];
     for (const f of files.slice(0, 12)) {
       if (!f?.base64) continue;
       const result = await saveUploadedPhoto({
@@ -145,6 +145,9 @@ coreRouter.post('/photos/upload', async (req, res) => {
         base64: String(f.base64),
       });
       saved.push(result);
+    }
+    if (saved.length > 0) {
+      broadcastHubEvent({ type: 'photos_update' });
     }
     res.status(201).json({ ok: true, count: saved.length, saved });
   } catch (err) {

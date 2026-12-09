@@ -494,9 +494,77 @@ export async function runOnThisDayScan(forceRefresh = false, targetDate?: Date):
   }
 }
 
+const SHARED_PHOTOS_ROOT = path.join(dataDir, 'shared-photos');
+const LEGACY_UPLOADED_ROOT = path.join(dataDir, 'uploaded-photos');
+const SHARED_DISPLAY_DAYS = 30;
+
+export function getRecentSharedPhotosSync(maxAgeDays = SHARED_DISPLAY_DAYS): OnThisDayPhoto[] {
+  const cutoffMs = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
+  const results: { photo: OnThisDayPhoto; mtimeMs: number }[] = [];
+
+  const scanDir = (dirPath: string, prefix: 'shared:' | 'local:') => {
+    try {
+      if (!fs.existsSync(dirPath)) return;
+      const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+      for (const e of entries) {
+        if (!e.isFile()) continue;
+        if (!ALLOWED_EXTENSIONS.has(path.extname(e.name).toLowerCase())) continue;
+        const fullPath = path.join(dirPath, e.name);
+        const stat = fs.statSync(fullPath);
+        if (stat.mtimeMs < cutoffMs) continue;
+        const d = new Date(stat.mtimeMs);
+        const dateLabel = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        results.push({
+          mtimeMs: stat.mtimeMs,
+          photo: {
+            id: `${prefix}${Buffer.from(e.name, 'utf8').toString('base64url')}`,
+            name: e.name,
+            year: d.getFullYear(),
+            label: `Shared Recently · ${dateLabel}`,
+          },
+        });
+      }
+    } catch {
+      // ignore folder read errors
+    }
+  };
+
+  scanDir(SHARED_PHOTOS_ROOT, 'shared:');
+  scanDir(LEGACY_UPLOADED_ROOT, 'local:');
+
+  results.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return results.map((r) => r.photo);
+}
+
+function mergeSharedWithArchive(shared: OnThisDayPhoto[], archive: OnThisDayPhoto[]): OnThisDayPhoto[] {
+  if (shared.length === 0) return archive;
+  if (archive.length === 0) return shared;
+  // Interleave recent shared photos into the rotation so both new and old photos appear regularly
+  const merged: OnThisDayPhoto[] = [];
+  const step = Math.max(1, Math.floor(archive.length / Math.max(shared.length, 1)));
+  let sIdx = 0;
+  for (let i = 0; i < archive.length; i++) {
+    if (sIdx < shared.length && i % Math.min(step, 3) === 0) {
+      merged.push(shared[sIdx++]);
+    }
+    merged.push(archive[i]);
+  }
+  while (sIdx < shared.length) {
+    merged.push(shared[sIdx++]);
+  }
+  return merged;
+}
+
 export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
   const folder = getSetting('nas_photo_path', '').trim();
-  if (!folder) return { configured: false, accessible: false, scanning: false, mode: 'archive', photos: [] };
+  const recentShared = getRecentSharedPhotosSync(SHARED_DISPLAY_DAYS);
+
+  if (!folder) {
+    if (recentShared.length > 0) {
+      return { configured: true, accessible: true, scanning: false, mode: 'archive', photos: recentShared };
+    }
+    return { configured: false, accessible: false, scanning: false, mode: 'archive', photos: [] };
+  }
 
   const { dateKey } = getTodayDateKey();
 
@@ -507,7 +575,7 @@ export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
         accessible: true,
         scanning: false,
         mode: cachedOnThisDay.mode,
-        photos: cachedOnThisDay.photos,
+        photos: mergeSharedWithArchive(recentShared, cachedOnThisDay.photos),
       };
     }
     const disk = loadDiskCache(folder, dateKey);
@@ -520,7 +588,7 @@ export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
         accessible: true,
         scanning: false,
         mode: disk.mode,
-        photos: disk.photos,
+        photos: mergeSharedWithArchive(recentShared, disk.photos),
       };
     }
   }
@@ -535,16 +603,14 @@ export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
     accessible: true,
     scanning: true,
     mode: cachedOnThisDay?.mode || 'archive',
-    photos: cachedOnThisDay?.photos || [],
+    photos: mergeSharedWithArchive(recentShared, cachedOnThisDay?.photos || []),
   };
 }
-
-const UPLOADED_PHOTOS_ROOT = path.join(dataDir, 'uploaded-photos');
 
 export async function saveUploadedPhoto(opts: {
   name?: string;
   base64: string;
-}): Promise<{ id: string; name: string; savedTo: 'nas' | 'local' }> {
+}): Promise<{ id: string; name: string; savedTo: 'shared' }> {
   const buf = Buffer.from(opts.base64, 'base64');
   if (buf.length === 0) throw new Error('Empty image data');
 
@@ -557,7 +623,7 @@ export async function saveUploadedPhoto(opts: {
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .slice(0, 32);
   const rand = crypto.randomBytes(3).toString('hex');
-  const fileName = `hub_${yyyy}-${mm}-${dd}_${slug || 'photo'}_${rand}.jpg`;
+  const fileName = `shared_${yyyy}-${mm}-${dd}_${slug || 'photo'}_${rand}.jpg`;
 
   const processed = await sharp(buf, { failOn: 'none' })
     .rotate()
@@ -565,29 +631,16 @@ export async function saveUploadedPhoto(opts: {
     .jpeg({ quality: 90, mozjpeg: true })
     .toBuffer();
 
-  const nasFolder = getSetting('nas_photo_path', '').trim();
-  if (nasFolder) {
-    try {
-      const targetDir = path.join(nasFolder, yyyy, mm);
-      await fsp.mkdir(targetDir, { recursive: true });
-      const targetFile = path.join(targetDir, fileName);
-      await fsp.writeFile(targetFile, processed);
-      cachedList = null;
-      const rel = path.relative(path.resolve(nasFolder), path.resolve(targetFile));
-      return { id: Buffer.from(rel, 'utf8').toString('base64url'), name: fileName, savedTo: 'nas' };
-    } catch {
-      // Fall back to local uploaded-photos folder if NAS is read-only or unreachable
-    }
-  }
-
-  await fsp.mkdir(UPLOADED_PHOTOS_ROOT, { recursive: true });
-  const localFile = path.join(UPLOADED_PHOTOS_ROOT, fileName);
-  await fsp.writeFile(localFile, processed);
+  // Always save mobile/emailed photos into the dedicated permanent shared-photos folder
+  await fsp.mkdir(SHARED_PHOTOS_ROOT, { recursive: true });
+  const targetFile = path.join(SHARED_PHOTOS_ROOT, fileName);
+  await fsp.writeFile(targetFile, processed);
   cachedList = null;
+
   return {
-    id: `local:${Buffer.from(fileName, 'utf8').toString('base64url')}`,
+    id: `shared:${Buffer.from(fileName, 'utf8').toString('base64url')}`,
     name: fileName,
-    savedTo: 'local',
+    savedTo: 'shared',
   };
 }
 
@@ -599,42 +652,31 @@ export async function listNasPhotosAsync(forceRefresh = false): Promise<{
   photos: { id: string; name: string }[];
 }> {
   const folder = getSetting('nas_photo_path', '').trim();
-
-  // Also check locally uploaded photos (fallback when NAS is unset or read-only)
-  const localUploaded: { id: string; name: string }[] = [];
-  try {
-    if (fs.existsSync(UPLOADED_PHOTOS_ROOT)) {
-      const entries = await fsp.readdir(UPLOADED_PHOTOS_ROOT, { withFileTypes: true });
-      for (const e of entries) {
-        if (!e.isFile()) continue;
-        if (!ALLOWED_EXTENSIONS.has(path.extname(e.name).toLowerCase())) continue;
-        localUploaded.push({
-          id: `local:${Buffer.from(e.name, 'utf8').toString('base64url')}`,
-          name: e.name,
-        });
-      }
-    }
-  } catch {
-    // ignore
-  }
+  const recentShared = getRecentSharedPhotosSync(SHARED_DISPLAY_DAYS).map((p) => ({ id: p.id, name: p.name }));
 
   if (!folder) {
-    if (localUploaded.length > 0) {
-      return { configured: true, path: UPLOADED_PHOTOS_ROOT, accessible: true, photos: shuffle(localUploaded) };
+    if (recentShared.length > 0) {
+      return { configured: true, path: SHARED_PHOTOS_ROOT, accessible: true, photos: shuffle(recentShared) };
     }
     return { configured: false, path: '', accessible: false, photos: [] };
   }
 
   if (!forceRefresh && cachedList && cachedList.root === folder && Date.now() - cachedList.scannedAt < 30 * 60 * 1000) {
-    return { configured: true, path: folder, accessible: true, photos: cachedList.photos };
+    const nasOnly = cachedList.photos.filter((p) => !p.id.startsWith('shared:') && !p.id.startsWith('local:'));
+    return {
+      configured: true,
+      path: folder,
+      accessible: true,
+      photos: shuffle([...recentShared, ...nasOnly]),
+    };
   }
 
   let topEntries: fs.Dirent[];
   try {
     topEntries = await fsp.readdir(folder, { withFileTypes: true });
   } catch {
-    if (localUploaded.length > 0) {
-      return { configured: true, path: folder, accessible: true, photos: shuffle(localUploaded) };
+    if (recentShared.length > 0) {
+      return { configured: true, path: folder, accessible: true, photos: shuffle(recentShared) };
     }
     return {
       configured: true,
@@ -657,16 +699,28 @@ export async function listNasPhotosAsync(forceRefresh = false): Promise<{
     await walkPhotosAsync(folder, folder, found, 120, 2);
   }
 
-  const photos = shuffle([...localUploaded, ...found.map((p) => ({ id: p.id, name: p.name }))]);
-  cachedList = { root: folder, photos, scannedAt: Date.now() };
-  return { configured: true, path: folder, accessible: true, photos };
+  const nasPhotos = found.map((p) => ({ id: p.id, name: p.name }));
+  cachedList = { root: folder, photos: nasPhotos, scannedAt: Date.now() };
+  return { configured: true, path: folder, accessible: true, photos: shuffle([...recentShared, ...nasPhotos]) };
 }
 
 export function resolveNasPhotoPath(id: string): string | null {
+  if (id.startsWith('shared:')) {
+    try {
+      const name = Buffer.from(id.slice('shared:'.length), 'base64url').toString('utf8');
+      const resolvedRoot = path.resolve(SHARED_PHOTOS_ROOT);
+      const resolvedFile = path.resolve(resolvedRoot, name);
+      if (!resolvedFile.startsWith(resolvedRoot)) return null;
+      if (!fs.existsSync(resolvedFile)) return null;
+      return resolvedFile;
+    } catch {
+      return null;
+    }
+  }
   if (id.startsWith('local:')) {
     try {
       const name = Buffer.from(id.slice('local:'.length), 'base64url').toString('utf8');
-      const resolvedRoot = path.resolve(UPLOADED_PHOTOS_ROOT);
+      const resolvedRoot = path.resolve(LEGACY_UPLOADED_ROOT);
       const resolvedFile = path.resolve(resolvedRoot, name);
       if (!resolvedFile.startsWith(resolvedRoot)) return null;
       if (!fs.existsSync(resolvedFile)) return null;

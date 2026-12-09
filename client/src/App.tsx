@@ -282,6 +282,8 @@ export const App: React.FC = () => {
             api.get<TimerItem[]>('/api/timers').then(setTimers).catch(() => {});
           } else if (msg.type === 'sports_update') {
             refreshSports();
+          } else if (msg.type === 'photos_update') {
+            refreshPhotos();
           } else if (msg.type === 'assistant_action') {
             lastActivity.current = Date.now();
             setOverlayMode((prev) => (prev === 'photos' || prev === 'newspaper' ? 'none' : prev));
