@@ -546,15 +546,52 @@ export async function playSonosFavorite(opts: {
     }
   }
 
-  await soapCall(
-    opts.coordinatorIp,
-    '/MediaRenderer/AVTransport/Control',
-    'urn:schemas-upnp-org:service:AVTransport:1',
-    'SetAVTransportURI',
-    `<InstanceID>0</InstanceID><CurrentURI>${xmlEscape(opts.uri)}</CurrentURI><CurrentURIMetaData>${xmlEscape(
-      opts.metadata || ''
-    )}</CurrentURIMetaData>`
-  );
+  const coord = devices.find((d) => d.ip === opts.coordinatorIp);
+  const isContainer = /^(x-rincon-cpcontainer:|x-rincon-playlist:)/i.test(opts.uri);
+
+  if (isContainer && coord) {
+    // Playlists/albums (including Spotify playlists) must be queued and played from x-rincon-queue
+    await soapCall(
+      opts.coordinatorIp,
+      '/MediaRenderer/AVTransport/Control',
+      'urn:schemas-upnp-org:service:AVTransport:1',
+      'RemoveAllTracksFromQueue',
+      '<InstanceID>0</InstanceID>'
+    ).catch(() => {});
+
+    await soapCall(
+      opts.coordinatorIp,
+      '/MediaRenderer/AVTransport/Control',
+      'urn:schemas-upnp-org:service:AVTransport:1',
+      'AddURIToQueue',
+      `<InstanceID>0</InstanceID>
+       <EnqueuedURI>${xmlEscape(opts.uri)}</EnqueuedURI>
+       <EnqueuedURIMetaData>${xmlEscape(opts.metadata || '')}</EnqueuedURIMetaData>
+       <DesiredFirstTrackNumberEnqueued>0</DesiredFirstTrackNumberEnqueued>
+       <EnqueueAsNext>1</EnqueueAsNext>`
+    );
+
+    await soapCall(
+      opts.coordinatorIp,
+      '/MediaRenderer/AVTransport/Control',
+      'urn:schemas-upnp-org:service:AVTransport:1',
+      'SetAVTransportURI',
+      `<InstanceID>0</InstanceID><CurrentURI>${xmlEscape(
+        `x-rincon-queue:${coord.uuid}#0`
+      )}</CurrentURI><CurrentURIMetaData></CurrentURIMetaData>`
+    );
+  } else {
+    await soapCall(
+      opts.coordinatorIp,
+      '/MediaRenderer/AVTransport/Control',
+      'urn:schemas-upnp-org:service:AVTransport:1',
+      'SetAVTransportURI',
+      `<InstanceID>0</InstanceID><CurrentURI>${xmlEscape(opts.uri)}</CurrentURI><CurrentURIMetaData>${xmlEscape(
+        opts.metadata || ''
+      )}</CurrentURIMetaData>`
+    );
+  }
+
   await soapCall(
     opts.coordinatorIp,
     '/MediaRenderer/AVTransport/Control',
