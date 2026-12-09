@@ -37,7 +37,7 @@ CHUNK_SAMPLES = 1280  # 80ms frame expected by openWakeWord
 HUB_URL = os.getenv("HUB_URL", "http://localhost:3000").rstrip("/")
 WAKE_WORD = os.getenv("WAKE_WORD", "hey_jarvis")  # Built-in name OR path to custom .onnx file
 WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.55"))
-SILENCE_SECONDS = float(os.getenv("SILENCE_SECONDS", "2.5"))
+SILENCE_SECONDS = float(os.getenv("SILENCE_SECONDS", "2.0"))
 FOLLOWUP_WAIT_SECONDS = float(os.getenv("FOLLOWUP_WAIT_SECONDS", "10.0"))
 MAX_RECORD_SECONDS = float(os.getenv("MAX_RECORD_SECONDS", "18.0"))
 RMS_SILENCE_THRESHOLD = float(os.getenv("RMS_SILENCE_THRESHOLD", "420"))
@@ -225,7 +225,7 @@ def set_voice_active(active: bool):
         pass
 
 
-WHISPER_MODEL_NAME = os.getenv("WHISPER_MODEL", "base.en")
+WHISPER_MODEL_NAME = os.getenv("WHISPER_MODEL", "tiny.en")
 _whisper_model = None
 
 
