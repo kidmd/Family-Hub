@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Camera, ChevronLeft, ChevronRight, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '../api';
 import { CalendarEvent, FamilyMember, GoogleStatus } from '../types';
@@ -11,6 +11,7 @@ interface Props {
   members: FamilyMember[];
   googleStatus: GoogleStatus | null;
   isMobile?: boolean;
+  openMagicImportSignal?: number;
   onRefresh: () => void;
 }
 
@@ -33,7 +34,14 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export const CalendarView: React.FC<Props> = ({ events, members, googleStatus, isMobile = false, onRefresh }) => {
+export const CalendarView: React.FC<Props> = ({
+  events,
+  members,
+  googleStatus,
+  isMobile = false,
+  openMagicImportSignal = 0,
+  onRefresh,
+}) => {
   const [viewMode, setViewMode] = useState<ViewMode>(() => (isMobile ? 'day' : 'week'));
   const [cursor, setCursor] = useState(() => new Date());
   const [selectedMonthIso, setSelectedMonthIso] = useState(() => toLocalDateStr(new Date()));
@@ -78,6 +86,20 @@ export const CalendarView: React.FC<Props> = ({ events, members, googleStatus, i
       description: string;
     }[]
   >([]);
+
+  useEffect(() => {
+    if (openMagicImportSignal > 0) {
+      setMagicError('');
+      setMagicEvents([]);
+      setMagicText('');
+      setMagicFileName('');
+      setMagicFileBase64('');
+      setMagicMimeType('');
+      setMagicMemberId('');
+      setMagicCalId(googleStatus?.calendars.find((c) => c.selected)?.id || '');
+      setMagicOpen(true);
+    }
+  }, [openMagicImportSignal]);
 
   const memberMap = useMemo(() => {
     const m = new Map<number, FamilyMember>();

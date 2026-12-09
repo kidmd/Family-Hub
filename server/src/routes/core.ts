@@ -1,7 +1,14 @@
 import { Router } from 'express';
 import { db, getAllSettings, setSetting } from '../db/database.js';
 import { geocodeCity, getWeather } from '../services/weather.js';
-import { getCachedEnhancedPhotoPath, getOnThisDaySnapshot, listNasPhotosAsync, resolveNasPhotoPath, runOnThisDayScan } from '../services/photos.js';
+import {
+  getCachedEnhancedPhotoPath,
+  getOnThisDaySnapshot,
+  listNasPhotosAsync,
+  resolveNasPhotoPath,
+  runOnThisDayScan,
+  saveUploadedPhoto,
+} from '../services/photos.js';
 import { getCompanionQrInfo } from '../services/network.js';
 import { expireStaleLiveBubbleHockeyGames, getSportsStatuses, invalidateSportsCache } from '../services/sports.js';
 import { broadcastHubEvent } from '../services/hubEvents.js';
@@ -122,6 +129,27 @@ coreRouter.get('/photos/image/:id', async (req, res) => {
   if (!filePath) return res.status(404).send('Photo not found');
   res.setHeader('Cache-Control', 'public, max-age=86400');
   res.sendFile(filePath);
+});
+
+coreRouter.post('/photos/upload', async (req, res) => {
+  try {
+    const files = Array.isArray(req.body?.files) ? req.body.files : [];
+    if (files.length === 0) {
+      return res.status(400).json({ error: 'Select at least one photo to upload.' });
+    }
+    const saved: { id: string; name: string; savedTo: 'nas' | 'local' }[] = [];
+    for (const f of files.slice(0, 12)) {
+      if (!f?.base64) continue;
+      const result = await saveUploadedPhoto({
+        name: typeof f.name === 'string' ? f.name : undefined,
+        base64: String(f.base64),
+      });
+      saved.push(result);
+    }
+    res.status(201).json({ ok: true, count: saved.length, saved });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Photo upload failed' });
+  }
 });
 
 // --- Favorite Sports Teams ---

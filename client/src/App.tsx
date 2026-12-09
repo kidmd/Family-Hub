@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
+  Camera,
   CheckSquare,
   Castle,
   Home,
@@ -12,6 +13,7 @@ import {
   Puzzle,
   Settings as SettingsIcon,
   ShoppingCart,
+  Sparkles,
   Timer,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -51,6 +53,7 @@ import { SettingsView } from './modules/SettingsView';
 import { ScreensaverOverlay } from './components/ScreensaverOverlay';
 import { VoiceAssistantModal } from './components/VoiceAssistantModal';
 import { CurrentWeatherModal } from './components/CurrentWeatherModal';
+import { PhotoUploadModal } from './components/PhotoUploadModal';
 import { speakWithHubVoice } from './utils/speechVoice';
 import { formatRemaining, getTimerRemainingSeconds, TimersModal } from './components/TimersModal';
 
@@ -145,6 +148,8 @@ export const App: React.FC = () => {
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [timersOpen, setTimersOpen] = useState(false);
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
+  const [photoUploadOpen, setPhotoUploadOpen] = useState(false);
+  const [magicImportSignal, setMagicImportSignal] = useState(0);
   const [liveToast, setLiveToast] = useState('');
   const announcedTimersRef = useRef<Set<number>>(new Set());
   const sleepSnoozeUntil = useRef<number>(0);
@@ -410,11 +415,11 @@ export const App: React.FC = () => {
   ];
 
   const mobileNavItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'overview', label: 'Home', icon: <Home size={21} /> },
-    { id: 'calendar', label: 'Calendar', icon: <Calendar size={21} /> },
-    { id: 'shopping', label: 'Shopping', icon: <ShoppingCart size={21} /> },
-    { id: 'meals', label: 'Meals', icon: <UtensilsCrossed size={21} /> },
-    { id: 'todos', label: 'To-Dos', icon: <CheckSquare size={21} /> },
+    { id: 'overview', label: 'Home', icon: <Home size={20} /> },
+    { id: 'calendar', label: 'Cal', icon: <Calendar size={20} /> },
+    { id: 'shopping', label: 'Shop', icon: <ShoppingCart size={20} /> },
+    { id: 'meals', label: 'Meals', icon: <UtensilsCrossed size={20} /> },
+    { id: 'todos', label: 'To-Do', icon: <CheckSquare size={20} /> },
   ];
 
   const visibleNavItems = isMobile ? mobileNavItems : desktopNavItems;
@@ -439,7 +444,29 @@ export const App: React.FC = () => {
               <span>{item.label}</span>
             </button>
           ))}
-          {!isMobile && (
+          {isMobile ? (
+            <>
+              <button
+                className="nav-btn"
+                onClick={() => {
+                  setTab('calendar');
+                  setMagicImportSignal((n) => n + 1);
+                }}
+                title="Magic Import to Calendar"
+              >
+                <Sparkles size={20} />
+                <span>Import</span>
+              </button>
+              <button
+                className={`nav-btn ${photoUploadOpen ? 'active' : ''}`}
+                onClick={() => setPhotoUploadOpen(true)}
+                title="Send Photos to Family Hub"
+              >
+                <Camera size={20} />
+                <span>Photos</span>
+              </button>
+            </>
+          ) : (
             <>
               <button
                 className={`nav-btn ${timersOpen || primaryActiveTimer ? 'active' : ''}`}
@@ -582,6 +609,7 @@ export const App: React.FC = () => {
             members={members}
             googleStatus={googleStatus}
             isMobile={isMobile}
+            openMagicImportSignal={magicImportSignal}
             onRefresh={refreshAll}
           />
         )}
@@ -705,6 +733,13 @@ export const App: React.FC = () => {
         onActionCompleted={refreshAll}
         geminiConfigured={Boolean(settings.gemini_api_key)}
         assistantName={settings.assistant_name || ''}
+      />
+
+      {/* Mobile Photo Upload Modal */}
+      <PhotoUploadModal
+        open={photoUploadOpen}
+        onClose={() => setPhotoUploadOpen(false)}
+        onUploaded={() => refreshPhotos()}
       />
 
       {/* Current Weather & Radar Modal */}

@@ -539,6 +539,58 @@ export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
   };
 }
 
+const UPLOADED_PHOTOS_ROOT = path.join(dataDir, 'uploaded-photos');
+
+export async function saveUploadedPhoto(opts: {
+  name?: string;
+  base64: string;
+}): Promise<{ id: string; name: string; savedTo: 'nas' | 'local' }> {
+  const buf = Buffer.from(opts.base64, 'base64');
+  if (buf.length === 0) throw new Error('Empty image data');
+
+  const now = new Date();
+  const yyyy = String(now.getFullYear());
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const slug = (opts.name || 'photo')
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .slice(0, 32);
+  const rand = crypto.randomBytes(3).toString('hex');
+  const fileName = `hub_${yyyy}-${mm}-${dd}_${slug || 'photo'}_${rand}.jpg`;
+
+  const processed = await sharp(buf, { failOn: 'none' })
+    .rotate()
+    .resize(2400, 2400, { fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 90, mozjpeg: true })
+    .toBuffer();
+
+  const nasFolder = getSetting('nas_photo_path', '').trim();
+  if (nasFolder) {
+    try {
+      const targetDir = path.join(nasFolder, yyyy, mm);
+      await fsp.mkdir(targetDir, { recursive: true });
+      const targetFile = path.join(targetDir, fileName);
+      await fsp.writeFile(targetFile, processed);
+      cachedList = null;
+      const rel = path.relative(path.resolve(nasFolder), path.resolve(targetFile));
+      return { id: Buffer.from(rel, 'utf8').toString('base64url'), name: fileName, savedTo: 'nas' };
+    } catch {
+      // Fall back to local uploaded-photos folder if NAS is read-only or unreachable
+    }
+  }
+
+  await fsp.mkdir(UPLOADED_PHOTOS_ROOT, { recursive: true });
+  const localFile = path.join(UPLOADED_PHOTOS_ROOT, fileName);
+  await fsp.writeFile(localFile, processed);
+  cachedList = null;
+  return {
+    id: `local:${Buffer.from(fileName, 'utf8').toString('base64url')}`,
+    name: fileName,
+    savedTo: 'local',
+  };
+}
+
 export async function listNasPhotosAsync(forceRefresh = false): Promise<{
   configured: boolean;
   path: string;
@@ -547,7 +599,31 @@ export async function listNasPhotosAsync(forceRefresh = false): Promise<{
   photos: { id: string; name: string }[];
 }> {
   const folder = getSetting('nas_photo_path', '').trim();
-  if (!folder) return { configured: false, path: '', accessible: false, photos: [] };
+
+  // Also check locally uploaded photos (fallback when NAS is unset or read-only)
+  const localUploaded: { id: string; name: string }[] = [];
+  try {
+    if (fs.existsSync(UPLOADED_PHOTOS_ROOT)) {
+      const entries = await fsp.readdir(UPLOADED_PHOTOS_ROOT, { withFileTypes: true });
+      for (const e of entries) {
+        if (!e.isFile()) continue;
+        if (!ALLOWED_EXTENSIONS.has(path.extname(e.name).toLowerCase())) continue;
+        localUploaded.push({
+          id: `local:${Buffer.from(e.name, 'utf8').toString('base64url')}`,
+          name: e.name,
+        });
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  if (!folder) {
+    if (localUploaded.length > 0) {
+      return { configured: true, path: UPLOADED_PHOTOS_ROOT, accessible: true, photos: shuffle(localUploaded) };
+    }
+    return { configured: false, path: '', accessible: false, photos: [] };
+  }
 
   if (!forceRefresh && cachedList && cachedList.root === folder && Date.now() - cachedList.scannedAt < 30 * 60 * 1000) {
     return { configured: true, path: folder, accessible: true, photos: cachedList.photos };
@@ -557,6 +633,9 @@ export async function listNasPhotosAsync(forceRefresh = false): Promise<{
   try {
     topEntries = await fsp.readdir(folder, { withFileTypes: true });
   } catch {
+    if (localUploaded.length > 0) {
+      return { configured: true, path: folder, accessible: true, photos: shuffle(localUploaded) };
+    }
     return {
       configured: true,
       path: folder,
@@ -578,12 +657,24 @@ export async function listNasPhotosAsync(forceRefresh = false): Promise<{
     await walkPhotosAsync(folder, folder, found, 120, 2);
   }
 
-  const photos = shuffle(found).map((p) => ({ id: p.id, name: p.name }));
+  const photos = shuffle([...localUploaded, ...found.map((p) => ({ id: p.id, name: p.name }))]);
   cachedList = { root: folder, photos, scannedAt: Date.now() };
   return { configured: true, path: folder, accessible: true, photos };
 }
 
 export function resolveNasPhotoPath(id: string): string | null {
+  if (id.startsWith('local:')) {
+    try {
+      const name = Buffer.from(id.slice('local:'.length), 'base64url').toString('utf8');
+      const resolvedRoot = path.resolve(UPLOADED_PHOTOS_ROOT);
+      const resolvedFile = path.resolve(resolvedRoot, name);
+      if (!resolvedFile.startsWith(resolvedRoot)) return null;
+      if (!fs.existsSync(resolvedFile)) return null;
+      return resolvedFile;
+    } catch {
+      return null;
+    }
+  }
   const folder = getSetting('nas_photo_path', '').trim();
   if (!folder) return null;
   try {
