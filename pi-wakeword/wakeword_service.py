@@ -33,6 +33,7 @@ HUB_URL = os.getenv("HUB_URL", "http://localhost:3000").rstrip("/")
 WAKE_WORD = os.getenv("WAKE_WORD", "hey_jarvis")  # Built-in name OR path to custom .onnx file
 WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.55"))
 SILENCE_SECONDS = float(os.getenv("SILENCE_SECONDS", "1.1"))
+FOLLOWUP_WAIT_SECONDS = float(os.getenv("FOLLOWUP_WAIT_SECONDS", "5.0"))
 MAX_RECORD_SECONDS = float(os.getenv("MAX_RECORD_SECONDS", "18.0"))
 RMS_SILENCE_THRESHOLD = float(os.getenv("RMS_SILENCE_THRESHOLD", "420"))
 PIPER_MODEL = os.getenv("PIPER_MODEL", "")  # Optional path to a Piper .onnx voice model
@@ -120,7 +121,7 @@ def speak_reply(text: str):
         subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], check=False)
 
 
-def record_until_silence(device_index):
+def record_until_silence(device_index, wait_for_speech_seconds: float = 5.0):
     """Record 16kHz mono int16 audio until SILENCE_SECONDS of quiet after speech starts."""
     frames = []
     speech_started = False
@@ -150,8 +151,8 @@ def record_until_silence(device_index):
                     silence_start = now
                 elif now - silence_start >= SILENCE_SECONDS:
                     break
-            elif now - start_time >= 5.0:
-                # No speech within 5 seconds of wake word
+            elif now - start_time >= wait_for_speech_seconds:
+                # No speech within wait window
                 break
 
             if now - start_time >= MAX_RECORD_SECONDS:
@@ -219,11 +220,20 @@ def main():
             if triggered:
                 print("\n✨ Wake word detected! Listening for your request...")
                 stream.stop()
-                play_chime(rising=True)
-                wav_bytes = record_until_silence(device_index)
-                play_chime(rising=False)
+                turn = 0
+                while True:
+                    play_chime(rising=True)
+                    wait_sec = 5.0 if turn == 0 else FOLLOWUP_WAIT_SECONDS
+                    wav_bytes = record_until_silence(device_index, wait_for_speech_seconds=wait_sec)
+                    if not wav_bytes:
+                        if turn == 0:
+                            print("   (No speech detected)")
+                        else:
+                            print("   (Conversation ended)")
+                        play_chime(rising=False)
+                        break
 
-                if wav_bytes:
+                    play_chime(rising=False)
                     try:
                         result = send_audio_to_hub(wav_bytes)
                         reply = result.get("reply", "")
@@ -234,8 +244,10 @@ def main():
                         speak_reply(reply)
                     except Exception as exc:
                         print(f"❌ Hub request failed: {exc}")
-                else:
-                    print("   (No speech detected)")
+                        break
+
+                    turn += 1
+                    print(f"👂 Listening for follow-up ({FOLLOWUP_WAIT_SECONDS:.0f}s)...")
 
                 model.reset()
                 cooldown_until = time.time() + 1.5
