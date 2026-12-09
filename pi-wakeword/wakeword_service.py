@@ -204,6 +204,18 @@ def record_until_silence(device_index, wait_for_speech_seconds: float = 5.0):
     return buf.getvalue()
 
 
+def set_voice_active(active: bool):
+    """Notify Family Hub UI to show/hide the active voice border."""
+    try:
+        requests.post(
+            f"{HUB_URL}/api/assistant/voice-state",
+            json={"active": active},
+            timeout=1.5,
+        )
+    except Exception:
+        pass
+
+
 def send_audio_to_hub(wav_bytes: bytes):
     b64 = base64.b64encode(wav_bytes).decode("ascii")
     res = requests.post(
@@ -253,35 +265,39 @@ def main():
             if triggered:
                 print("\n✨ Wake word detected! Listening for your request...")
                 stream.stop()
-                turn = 0
-                while True:
-                    play_chime(rising=True)
-                    wait_sec = 5.0 if turn == 0 else FOLLOWUP_WAIT_SECONDS
-                    wav_bytes = record_until_silence(device_index, wait_for_speech_seconds=wait_sec)
-                    if not wav_bytes:
-                        if turn == 0:
-                            print("   (No speech detected)")
-                            play_chime(rising=False)
-                        else:
-                            print("   (Conversation ended)")
-                            speak_goodbye()
-                        break
+                set_voice_active(True)
+                try:
+                    turn = 0
+                    while True:
+                        play_chime(rising=True)
+                        wait_sec = 5.0 if turn == 0 else FOLLOWUP_WAIT_SECONDS
+                        wav_bytes = record_until_silence(device_index, wait_for_speech_seconds=wait_sec)
+                        if not wav_bytes:
+                            if turn == 0:
+                                print("   (No speech detected)")
+                                play_chime(rising=False)
+                            else:
+                                print("   (Conversation ended)")
+                                speak_goodbye()
+                            break
 
-                    play_chime(rising=False)
-                    try:
-                        result = send_audio_to_hub(wav_bytes)
-                        reply = result.get("reply", "")
-                        actions = result.get("actions", [])
-                        print(f"💬 Reply: {reply}")
-                        for a in actions:
-                            print(f"   ✅ {a.get('summary')}")
-                        speak_reply(reply)
-                    except Exception as exc:
-                        print(f"❌ Hub request failed: {exc}")
-                        break
+                        play_chime(rising=False)
+                        try:
+                            result = send_audio_to_hub(wav_bytes)
+                            reply = result.get("reply", "")
+                            actions = result.get("actions", [])
+                            print(f"💬 Reply: {reply}")
+                            for a in actions:
+                                print(f"   ✅ {a.get('summary')}")
+                            speak_reply(reply)
+                        except Exception as exc:
+                            print(f"❌ Hub request failed: {exc}")
+                            break
 
-                    turn += 1
-                    print(f"👂 Listening for follow-up ({FOLLOWUP_WAIT_SECONDS:.0f}s)...")
+                        turn += 1
+                        print(f"👂 Listening for follow-up ({FOLLOWUP_WAIT_SECONDS:.0f}s)...")
+                finally:
+                    set_voice_active(False)
 
                 model.reset()
                 cooldown_until = time.time() + 1.5

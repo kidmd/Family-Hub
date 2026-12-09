@@ -20,6 +20,7 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onActionCompleted: () => void;
+  onListeningChange?: (listening: boolean) => void;
   geminiConfigured: boolean;
   assistantName?: string;
 }
@@ -60,6 +61,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
   open,
   onClose,
   onActionCompleted,
+  onListeningChange,
   geminiConfigured,
   assistantName = '',
 }) => {
@@ -100,6 +102,10 @@ export const VoiceAssistantModal: React.FC<Props> = ({
       window.speechSynthesis.onvoiceschanged = loadVoices;
     }
   }, []);
+
+  useEffect(() => {
+    onListeningChange?.(listening);
+  }, [listening, onListeningChange]);
 
   useEffect(() => {
     if (scrollRef.current) {

@@ -9,7 +9,12 @@ export function addSseClient(res: Response) {
   });
 }
 
-export function broadcastHubEvent(event: { type: string; reply?: string; actions?: { type: string; summary: string }[] }) {
+export function broadcastHubEvent(event: {
+  type: string;
+  active?: boolean;
+  reply?: string;
+  actions?: { type: string; summary: string }[];
+}) {
   const payload = `data: ${JSON.stringify(event)}\n\n`;
   for (const res of clients) {
     try {

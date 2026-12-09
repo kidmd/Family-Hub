@@ -53,6 +53,12 @@ assistantRouter.post('/assistant/clear-history', (_req, res) => {
   res.json({ ok: true });
 });
 
+assistantRouter.post('/assistant/voice-state', (req, res) => {
+  const active = Boolean(req.body?.active);
+  broadcastHubEvent({ type: 'voice_state', active });
+  res.json({ ok: true, active });
+});
+
 assistantRouter.post('/assistant/morning-brief', async (_req, res) => {
   try {
     const result = await generateMorningBrief();

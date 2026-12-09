@@ -150,6 +150,8 @@ export const App: React.FC = () => {
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voiceConnected, setVoiceConnected] = useState(false);
+  const [modalMicListening, setModalMicListening] = useState(false);
   const [morningBriefOpen, setMorningBriefOpen] = useState(false);
   const [timersOpen, setTimersOpen] = useState(false);
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
@@ -284,10 +286,18 @@ export const App: React.FC = () => {
         try {
           const msg = JSON.parse(evt.data) as {
             type: string;
+            active?: boolean;
             reply?: string;
             actions?: { summary: string }[];
           };
-          if (msg.type === 'timer_update') {
+          if (msg.type === 'voice_state') {
+            const active = Boolean(msg.active);
+            setVoiceConnected(active);
+            if (active) {
+              lastActivity.current = Date.now();
+              setOverlayMode((prev) => (prev === 'photos' || prev === 'newspaper' ? 'none' : prev));
+            }
+          } else if (msg.type === 'timer_update') {
             api.get<TimerItem[]>('/api/timers').then(setTimers).catch(() => {});
           } else if (msg.type === 'sports_update') {
             refreshSports();
@@ -753,9 +763,26 @@ export const App: React.FC = () => {
         open={voiceOpen}
         onClose={() => setVoiceOpen(false)}
         onActionCompleted={refreshAll}
+        onListeningChange={setModalMicListening}
         geminiConfigured={Boolean(settings.gemini_api_key)}
         assistantName={settings.assistant_name || ''}
       />
+
+      {/* Full-screen glowing green outline while connected by voice */}
+      {(voiceConnected || modalMicListening) && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            pointerEvents: 'none',
+            zIndex: 9999,
+            border: '8px solid #22c55e',
+            boxShadow: 'inset 0 0 42px rgba(34, 197, 94, 0.55), 0 0 24px rgba(34, 197, 94, 0.45)',
+            borderRadius: 4,
+          }}
+        />
+      )}
 
       {/* Morning Briefing Modal */}
       <MorningBriefModal
