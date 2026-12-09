@@ -613,9 +613,9 @@ export const App: React.FC = () => {
             onRefresh={refreshAll}
           />
         )}
-        {tab === 'todos' && <TodosView todos={todos} members={members} onRefresh={refreshAll} />}
+        {tab === 'todos' && <TodosView todos={todos} members={members} isMobile={isMobile} onRefresh={refreshAll} />}
         {tab === 'meals' && (
-          <MealsListsView meals={meals} recipes={recipes} lists={lists} onRefresh={refreshAll} />
+          <MealsListsView meals={meals} recipes={recipes} lists={lists} isMobile={isMobile} onRefresh={refreshAll} />
         )}
         {tab === 'shopping' && <ShoppingView lists={lists} isMobile={isMobile} onRefresh={refreshAll} />}
         {tab === 'disney' && <DisneyView disney={disney} onRefresh={refreshAll} />}

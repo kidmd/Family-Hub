@@ -6,10 +6,11 @@ import { FamilyMember, TodoItem } from '../types';
 interface Props {
   todos: TodoItem[];
   members: FamilyMember[];
+  isMobile?: boolean;
   onRefresh: () => void;
 }
 
-export const TodosView: React.FC<Props> = ({ todos, members, onRefresh }) => {
+export const TodosView: React.FC<Props> = ({ todos, members, isMobile = false, onRefresh }) => {
   const [selectedMember, setSelectedMember] = useState<number | 'all' | 'household'>('all');
   const [newTitle, setNewTitle] = useState('');
   const [newAssignee, setNewAssignee] = useState<string>('');
@@ -52,56 +53,76 @@ export const TodosView: React.FC<Props> = ({ todos, members, onRefresh }) => {
       : columns.filter((c) => c.id === selectedMember);
 
   return (
-    <div className="stack" style={{ height: '100%' }}>
-      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <h2 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 24 }}>Family To-Do Lists</h2>
-        <label className="pill">
+    <div className="stack" style={{ height: '100%', gap: isMobile ? 10 : undefined }}>
+      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <h2 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: isMobile ? 20 : 24 }}>
+          Family To-Do Lists
+        </h2>
+        <label className="pill" style={isMobile ? { padding: '5px 10px', fontSize: 12 } : undefined}>
           <input type="checkbox" checked={showCompleted} onChange={(e) => setShowCompleted(e.target.checked)} />
           Show Completed
         </label>
       </div>
 
       {/* Quick Add Bar */}
-      <form onSubmit={addTodo} className="card row" style={{ padding: 14, flexWrap: 'wrap' }}>
+      <form
+        onSubmit={addTodo}
+        className={isMobile ? 'card stack' : 'card row'}
+        style={{ padding: isMobile ? 12 : 14, flexWrap: 'wrap', gap: isMobile ? 8 : undefined }}
+      >
         <input
           className="input"
-          style={{ flex: 2, minWidth: 220 }}
+          style={isMobile ? { width: '100%' } : { flex: 2, minWidth: 220 }}
           placeholder="Add a task for someone or the household..."
           value={newTitle}
           onChange={(e) => setNewTitle(e.target.value)}
         />
-        <select
-          className="select"
-          style={{ flex: 1, minWidth: 160 }}
-          value={newAssignee}
-          onChange={(e) => setNewAssignee(e.target.value)}
-        >
-          <option value="">🏡 Household</option>
-          {members.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.avatar} {m.name}
-            </option>
-          ))}
-        </select>
-        <input
-          className="input"
-          type="date"
-          style={{ width: 160 }}
-          value={newDue}
-          onChange={(e) => setNewDue(e.target.value)}
-        />
-        <button type="submit" className="btn btn-gold">
-          <Plus size={18} /> Add Task
-        </button>
+        <div className="row" style={isMobile ? { gap: 8, width: '100%', flexWrap: 'wrap' } : { display: 'contents' }}>
+          <select
+            className="select"
+            style={isMobile ? { flex: 1, minWidth: 120 } : { flex: 1, minWidth: 160 }}
+            value={newAssignee}
+            onChange={(e) => setNewAssignee(e.target.value)}
+          >
+            <option value="">🏡 Household</option>
+            {members.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.avatar} {m.name}
+              </option>
+            ))}
+          </select>
+          <input
+            className="input"
+            type="date"
+            style={isMobile ? { width: 135 } : { width: 160 }}
+            value={newDue}
+            onChange={(e) => setNewDue(e.target.value)}
+          />
+          <button type="submit" className="btn btn-gold" style={isMobile ? { width: '100%', justifyContent: 'center' } : undefined}>
+            <Plus size={18} /> Add Task
+          </button>
+        </div>
       </form>
 
       {/* Filter Pills */}
-      <div className="row" style={{ flexWrap: 'wrap' }}>
-        <button className={`pill ${selectedMember === 'all' ? 'active' : ''}`} onClick={() => setSelectedMember('all')}>
+      <div
+        className="row"
+        style={
+          isMobile
+            ? { flexWrap: 'nowrap', overflowX: 'auto', gap: 6, paddingBottom: 2, WebkitOverflowScrolling: 'touch' }
+            : { flexWrap: 'wrap' }
+        }
+      >
+        <button
+          className={`pill ${selectedMember === 'all' ? 'active' : ''}`}
+          style={isMobile ? { flexShrink: 0, padding: '5px 10px', fontSize: 12 } : undefined}
+          onClick={() => setSelectedMember('all')}
+        >
           All Lists
         </button>
         <button
           className={`pill ${selectedMember === 'household' ? 'active' : ''}`}
+          style={isMobile ? { flexShrink: 0, padding: '5px 10px', fontSize: 12 } : undefined}
           onClick={() => setSelectedMember('household')}
         >
           🏡 Household
@@ -110,6 +131,7 @@ export const TodosView: React.FC<Props> = ({ todos, members, onRefresh }) => {
           <button
             key={m.id}
             className={`pill ${selectedMember === m.id ? 'active' : ''}`}
+            style={isMobile ? { flexShrink: 0, padding: '5px 10px', fontSize: 12 } : undefined}
             onClick={() => setSelectedMember(m.id)}
           >
             {m.avatar} {m.name}
@@ -121,8 +143,8 @@ export const TodosView: React.FC<Props> = ({ todos, members, onRefresh }) => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: `repeat(${Math.min(visibleColumns.length, 4)}, minmax(0, 1fr))`,
-          gap: 16,
+          gridTemplateColumns: isMobile ? '1fr' : `repeat(${Math.min(visibleColumns.length, 4)}, minmax(0, 1fr))`,
+          gap: isMobile ? 12 : 16,
           flex: 1,
         }}
       >

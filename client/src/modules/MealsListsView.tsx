@@ -30,10 +30,11 @@ interface Props {
   meals: MealPlanEntry[];
   recipes: Recipe[];
   lists: CustomList[];
+  isMobile?: boolean;
   onRefresh: () => void;
 }
 
-export const MealsListsView: React.FC<Props> = ({ meals, recipes, lists, onRefresh }) => {
+export const MealsListsView: React.FC<Props> = ({ meals, recipes, lists, isMobile = false, onRefresh }) => {
   const [subTab, setSubTab] = useState<'meals' | 'recipes' | 'lists'>('meals');
   const [weekStart, setWeekStart] = useState(() => startOfWeekMonday(new Date()));
 
@@ -152,28 +153,39 @@ export const MealsListsView: React.FC<Props> = ({ meals, recipes, lists, onRefre
 
   return (
     <div className="stack" style={{ height: '100%' }}>
-      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <div className="row">
-          <button className={`pill ${subTab === 'meals' ? 'active' : ''}`} onClick={() => setSubTab('meals')}>
+      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+          <button
+            className={`pill ${subTab === 'meals' ? 'active' : ''}`}
+            style={isMobile ? { padding: '6px 12px', fontSize: 12.5 } : undefined}
+            onClick={() => setSubTab('meals')}
+          >
             <UtensilsCrossed size={15} /> Weekly Meals
           </button>
-          <button className={`pill ${subTab === 'recipes' ? 'active' : ''}`} onClick={() => setSubTab('recipes')}>
+          <button
+            className={`pill ${subTab === 'recipes' ? 'active' : ''}`}
+            style={isMobile ? { padding: '6px 12px', fontSize: 12.5 } : undefined}
+            onClick={() => setSubTab('recipes')}
+          >
             <BookOpen size={15} /> Recipe Box ({recipes.length})
           </button>
-          <button className={`pill ${subTab === 'lists' ? 'active' : ''}`} onClick={() => setSubTab('lists')}>
-            <ShoppingCart size={15} /> Grocery & Custom Lists
-          </button>
+          {!isMobile && (
+            <button className={`pill ${subTab === 'lists' ? 'active' : ''}`} onClick={() => setSubTab('lists')}>
+              <ShoppingCart size={15} /> Grocery & Custom Lists
+            </button>
+          )}
         </div>
         {toast && <span className="badge">{toast}</span>}
       </div>
 
       {/* WEEKLY MEALS */}
       {subTab === 'meals' && (
-        <div className="stack">
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <div className="row">
+        <div className="stack" style={{ gap: isMobile ? 10 : undefined }}>
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <div className="row" style={{ gap: 6 }}>
               <button
                 className="btn btn-sm"
+                style={isMobile ? { padding: '0 8px' } : undefined}
                 onClick={() => {
                   const d = new Date(weekStart);
                   d.setDate(d.getDate() - 7);
@@ -182,11 +194,16 @@ export const MealsListsView: React.FC<Props> = ({ meals, recipes, lists, onRefre
               >
                 <ChevronLeft size={16} />
               </button>
-              <button className="btn btn-sm" onClick={() => setWeekStart(startOfWeekMonday(new Date()))}>
+              <button
+                className="btn btn-sm"
+                style={isMobile ? { padding: '0 10px', fontSize: 12 } : undefined}
+                onClick={() => setWeekStart(startOfWeekMonday(new Date()))}
+              >
                 This Week
               </button>
               <button
                 className="btn btn-sm"
+                style={isMobile ? { padding: '0 8px' } : undefined}
                 onClick={() => {
                   const d = new Date(weekStart);
                   d.setDate(d.getDate() + 7);
@@ -195,17 +212,83 @@ export const MealsListsView: React.FC<Props> = ({ meals, recipes, lists, onRefre
               >
                 <ChevronRight size={16} />
               </button>
-              <h3 style={{ margin: '0 0 0 8px' }}>
-                Week of {weekStart.toLocaleDateString([], { month: 'short', day: 'numeric' })}
-              </h3>
             </div>
+            <h3 style={{ margin: 0, fontSize: isMobile ? 16 : undefined }}>
+              Week of {weekStart.toLocaleDateString([], { month: 'short', day: 'numeric' })}
+            </h3>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 12 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: isMobile ? '1fr' : 'repeat(7, minmax(0, 1fr))',
+              gap: isMobile ? 10 : 12,
+            }}
+          >
             {weekDays.map((d) => {
               const iso = toIso(d);
               const entry = mealByDate.get(iso);
               const isToday = iso === toIso(new Date());
+              if (isMobile) {
+                return (
+                  <div
+                    key={iso}
+                    className="card stack"
+                    style={{
+                      padding: '12px 14px',
+                      gap: 8,
+                      borderColor: isToday ? 'var(--gold)' : 'var(--border)',
+                      borderWidth: isToday ? 2 : 1,
+                    }}
+                  >
+                    <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 800,
+                          color: isToday ? 'var(--gold)' : 'var(--text-muted)',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.04em',
+                        }}
+                      >
+                        {d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
+                        {isToday ? ' · Today' : ''}
+                      </div>
+                      <button
+                        className="btn btn-sm"
+                        style={{ minHeight: 30, padding: '0 10px', fontSize: 12 }}
+                        onClick={() => openMealModal(iso)}
+                      >
+                        {entry ? 'Edit' : '+ Plan'}
+                      </button>
+                    </div>
+                    {entry ? (
+                      <div className="stack" style={{ gap: 4 }}>
+                        <div style={{ fontSize: 16, fontWeight: 700 }}>{entry.meal_name}</div>
+                        {entry.notes && (
+                          <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{entry.notes}</div>
+                        )}
+                        {entry.ingredients.length > 0 && (
+                          <div className="row" style={{ justifyContent: 'space-between', marginTop: 4, flexWrap: 'wrap', gap: 6 }}>
+                            <span style={{ fontSize: 11.5, color: 'var(--gold)', fontWeight: 700 }}>
+                              {entry.ingredients.length} ingredient{entry.ingredients.length === 1 ? '' : 's'}
+                            </span>
+                            <button
+                              className="btn btn-sm btn-gold"
+                              style={{ minHeight: 30, padding: '0 10px', fontSize: 12 }}
+                              onClick={() => sendMealToGrocery(iso)}
+                            >
+                              <ShoppingCart size={13} /> Add to Hy-Vee
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>No dinner planned</div>
+                    )}
+                  </div>
+                );
+              }
               return (
                 <div
                   key={iso}
