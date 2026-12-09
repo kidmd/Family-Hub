@@ -10,12 +10,15 @@ Listens 100% locally for a wake word via openWakeWord. When triggered:
 """
 
 import base64
+import collections
 import io
 import os
+import queue
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import wave
 from pathlib import Path
@@ -25,6 +28,13 @@ import requests
 import sounddevice as sd
 from openwakeword.model import Model
 import openwakeword
+
+try:
+    from google.cloud import speech as gcloud_speech
+    from google.oauth2.credentials import Credentials as GoogleCredentials
+except ImportError:
+    gcloud_speech = None
+    GoogleCredentials = None
 
 try:
     from faster_whisper import WhisperModel
@@ -239,6 +249,179 @@ def load_whisper_model():
     return _whisper_model
 
 
+_cached_speech_client = None
+_cached_speech_client_exp = 0.0
+
+
+def get_speech_client():
+    """Return a Google Cloud SpeechClient using a fresh short-lived OAuth token from Family Hub."""
+    global _cached_speech_client, _cached_speech_client_exp
+    if gcloud_speech is None or GoogleCredentials is None:
+        return None
+    now = time.time()
+    if _cached_speech_client is not None and now < _cached_speech_client_exp:
+        return _cached_speech_client
+    try:
+        res = requests.get(f"{HUB_URL}/api/assistant/cloud-token", timeout=3)
+        if res.ok:
+            token = res.json().get("token")
+            if token:
+                creds = GoogleCredentials(token=token)
+                _cached_speech_client = gcloud_speech.SpeechClient(credentials=creds)
+                _cached_speech_client_exp = now + 40 * 60
+                return _cached_speech_client
+    except Exception as exc:
+        print(f"[cloud-stt] token fetch failed: {exc}")
+    return None
+
+
+def listen_and_stream_transcribe(device_index, wait_for_speech_seconds: float = 5.0):
+    """Stream 80ms mic chunks live to Google Cloud StreamingRecognize while recording fallback WAV."""
+    frames = []
+    pre_roll = collections.deque(maxlen=7)  # ~0.56s pre-roll so first syllable isn't clipped
+    speech_started = False
+    silence_start = None
+    start_time = time.time()
+    speech_start_time = None
+
+    audio_q = queue.Queue()
+    stream_result = {"finals": [], "latest_interim": "", "error": None}
+    stream_thread = None
+
+    def start_grpc_stream():
+        client = get_speech_client()
+        if client is None:
+            return None
+
+        rec_config = gcloud_speech.RecognitionConfig(
+            encoding=gcloud_speech.RecognitionConfig.AudioEncoding.LINEAR16,
+            sample_rate_hertz=SAMPLE_RATE,
+            language_code="en-US",
+            model="latest_short",
+            enable_automatic_punctuation=True,
+        )
+        streaming_config = gcloud_speech.StreamingRecognitionConfig(
+            config=rec_config,
+            interim_results=True,
+        )
+
+        def request_generator():
+            while True:
+                chunk = audio_q.get()
+                if chunk is None:
+                    break
+                yield gcloud_speech.StreamingRecognizeRequest(audio_content=chunk)
+
+        def worker():
+            try:
+                responses = client.streaming_recognize(streaming_config, request_generator())
+                for response in responses:
+                    for result in response.results:
+                        if not result.alternatives:
+                            continue
+                        text = result.alternatives[0].transcript.strip()
+                        if result.is_final:
+                            if text:
+                                stream_result["finals"].append(text)
+                            stream_result["latest_interim"] = ""
+                        else:
+                            stream_result["latest_interim"] = text
+            except Exception as exc:
+                stream_result["error"] = str(exc)
+
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        return t
+
+    with sd.InputStream(
+        samplerate=SAMPLE_RATE,
+        channels=1,
+        dtype="int16",
+        blocksize=CHUNK_SAMPLES,
+        device=device_index,
+    ) as stream:
+        while True:
+            data, _ = stream.read(CHUNK_SAMPLES)
+            pcm = data[:, 0].copy()
+            pcm_bytes = pcm.tobytes()
+
+            rms = float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2)))
+            now = time.time()
+
+            if not speech_started:
+                pre_roll.append(pcm)
+                if rms > RMS_SILENCE_THRESHOLD:
+                    speech_started = True
+                    speech_start_time = now
+                    silence_start = None
+                    # Seed fallback frames and live stream queue with pre-roll + current frame
+                    for pr in pre_roll:
+                        frames.append(pr)
+                        audio_q.put(pr.tobytes())
+                    stream_thread = start_grpc_stream()
+                elif now - start_time >= wait_for_speech_seconds:
+                    break
+            else:
+                frames.append(pcm)
+                audio_q.put(pcm_bytes)
+                if rms > RMS_SILENCE_THRESHOLD:
+                    silence_start = None
+                else:
+                    if silence_start is None:
+                        silence_start = now
+                    elif now - silence_start >= SILENCE_SECONDS:
+                        break
+
+                if now - start_time >= MAX_RECORD_SECONDS:
+                    break
+
+    audio_q.put(None)
+    if not speech_started:
+        return None, None
+
+    t_wait_start = time.time()
+    if stream_thread is not None:
+        stream_thread.join(timeout=2.5)
+
+    streamed_transcript = " ".join(stream_result["finals"]).strip()
+    if not streamed_transcript and stream_result["latest_interim"]:
+        streamed_transcript = stream_result["latest_interim"].strip()
+
+    if stream_result["error"]:
+        print(f"[cloud-stt-stream] fallback ({stream_result['error'][:120]})")
+        streamed_transcript = ""
+    elif streamed_transcript and speech_start_time is not None:
+        duration_sec = max(1, round(time.time() - speech_start_time))
+        print(f"🗣️ Live Cloud STT (+{time.time() - t_wait_start:.2f}s after pause): {streamed_transcript}")
+        try:
+            requests.post(
+                f"{HUB_URL}/api/assistant/stt-usage",
+                json={"durationSeconds": duration_sec},
+                timeout=2,
+            )
+        except Exception:
+            pass
+
+    audio_int16 = np.concatenate(frames)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(SAMPLE_RATE)
+        wf.writeframes(audio_int16.tobytes())
+    return streamed_transcript, buf.getvalue()
+
+
+def send_text_to_hub(transcript: str):
+    res = requests.post(
+        f"{HUB_URL}/api/assistant/ask",
+        json={"message": transcript},
+        timeout=30,
+    )
+    res.raise_for_status()
+    return res.json()
+
+
 def send_audio_to_hub(wav_bytes: bytes):
     b64 = base64.b64encode(wav_bytes).decode("ascii")
 
@@ -321,7 +504,9 @@ def main():
                     while True:
                         play_chime(rising=True)
                         wait_sec = 5.0 if turn == 0 else FOLLOWUP_WAIT_SECONDS
-                        wav_bytes = record_until_silence(device_index, wait_for_speech_seconds=wait_sec)
+                        streamed_text, wav_bytes = listen_and_stream_transcribe(
+                            device_index, wait_for_speech_seconds=wait_sec
+                        )
                         if not wav_bytes:
                             if turn == 0:
                                 print("   (No speech detected)")
@@ -333,7 +518,10 @@ def main():
 
                         play_chime(rising=False)
                         try:
-                            result = send_audio_to_hub(wav_bytes)
+                            if streamed_text:
+                                result = send_text_to_hub(streamed_text)
+                            else:
+                                result = send_audio_to_hub(wav_bytes)
                             reply = result.get("reply", "")
                             actions = result.get("actions", [])
                             print(f"💬 Reply: {reply}")

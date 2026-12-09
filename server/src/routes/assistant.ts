@@ -289,6 +289,23 @@ assistantRouter.post('/assistant/tts', async (req, res) => {
   }
 });
 
+assistantRouter.get('/assistant/cloud-token', async (_req, res) => {
+  try {
+    const token = await getCloudTtsAccessToken();
+    res.json({ token });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Google Cloud credentials not configured' });
+  }
+});
+
+assistantRouter.post('/assistant/stt-usage', (req, res) => {
+  const durationSeconds = Number(req.body?.durationSeconds || 0);
+  if (durationSeconds > 0) {
+    recordSttUsage({ durationSeconds });
+  }
+  res.json({ ok: true });
+});
+
 assistantRouter.post('/assistant/stt', async (req, res) => {
   const configured = Boolean(getSetting('google_tts_service_account_json', '').trim());
   if (!configured) return res.status(400).json({ error: 'Google Cloud Service Account not configured' });

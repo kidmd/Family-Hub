@@ -823,6 +823,18 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                   Est. ${usageSummary.estimatedTtsUsd.toFixed(2)} (1M–4M/mo free tier)
                 </div>
               </div>
+
+              <div className="card" style={{ padding: '10px 12px', background: 'var(--bg)' }}>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+                  Google Cloud STT
+                </div>
+                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 2 }}>
+                  {((usageSummary.sttSeconds ?? 0) / 60).toFixed(1)} min ({usageSummary.sttRequests ?? 0} clips)
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Est. ${(usageSummary.estimatedSttUsd ?? 0).toFixed(2)} (60 min/mo free tier)
+                </div>
+              </div>
             </div>
           )}
         </div>
