@@ -46,6 +46,16 @@ interface SonosFavorite {
 
 type TargetMode = 'everywhere' | string;
 
+function cleanTrackDisplay(val?: string): string {
+  const s = (val || '').trim();
+  if (!s) return '';
+  if (/^(https?:|x-|aac:|mp3:|hls:|rtsp:|ZPSTR_)/i.test(s)) return '';
+  if (/:\/\//.test(s)) return '';
+  if (/[?&].*(sid=|flags=|sn=|stationId=|collectionId=|publisherId=|aw_)/i.test(s)) return '';
+  if (/\.(mp3|aac|m3u8|pls|flac)(\?|$)/i.test(s)) return '';
+  return s;
+}
+
 export function SonosView() {
   const [rooms, setRooms] = useState<SonosRoom[]>([]);
   const [favorites, setFavorites] = useState<SonosFavorite[]>([]);
@@ -523,7 +533,7 @@ export function SonosView() {
                       overflow: 'hidden',
                     }}
                   >
-                    {activeRoom?.trackTitle || 'Nothing playing'}
+                    {cleanTrackDisplay(activeRoom?.trackTitle) || 'Nothing playing'}
                   </div>
                   <div
                     style={{
@@ -536,23 +546,11 @@ export function SonosView() {
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {activeRoom?.trackArtist || 'Pick a Spotify playlist or favorite on the right'}
+                    {cleanTrackDisplay(activeRoom?.trackArtist) ||
+                      (cleanTrackDisplay(activeRoom?.trackTitle)
+                        ? ''
+                        : 'Pick a Spotify playlist or favorite on the right')}
                   </div>
-                  {activeRoom?.trackAlbum && (
-                    <div
-                      style={{
-                        fontSize: 12,
-                        color: 'var(--text-muted)',
-                        opacity: 0.85,
-                        marginTop: 3,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {activeRoom.trackAlbum}
-                    </div>
-                  )}
                 </div>
               </div>
 

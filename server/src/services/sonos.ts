@@ -247,6 +247,16 @@ async function getVolumeAndMute(ip: string): Promise<{ volume: number; muted: bo
   }
 }
 
+function cleanSonosText(val: string): string {
+  const s = (val || '').trim();
+  if (!s) return '';
+  if (/^(https?:|x-|aac:|mp3:|hls:|rtsp:|ZPSTR_)/i.test(s)) return '';
+  if (/:\/\//.test(s)) return '';
+  if (/[?&].*(sid=|flags=|sn=|stationId=|collectionId=|publisherId=|aw_)/i.test(s)) return '';
+  if (/\.(mp3|aac|m3u8|pls|flac)(\?|$)/i.test(s)) return '';
+  return s;
+}
+
 async function getPlaybackInfo(
   coordinatorIp: string,
   favorites: SonosFavorite[] = []
@@ -286,36 +296,21 @@ async function getPlaybackInfo(
     const mediaMeta = extractTag(mXml, 'CurrentURIMetaData');
     const currentUri = extractTag(mXml, 'CurrentURI') || extractTag(pXml, 'TrackURI');
 
-    let trackTitle = extractTag(meta, 'title') || '';
-    const streamContent = extractTag(meta, 'streamContent') || '';
-    const mediaTitle = extractTag(mediaMeta, 'title') || '';
+    const rawTitle = cleanSonosText(extractTag(meta, 'title'));
+    const streamContent = cleanSonosText(extractTag(meta, 'streamContent'));
+    const mediaTitle = cleanSonosText(extractTag(mediaMeta, 'title'));
     const matchedFav = currentUri ? favorites.find((f) => f.uri === currentUri) : undefined;
 
-    const looksLikeRawUrl =
-      !trackTitle ||
-      /^(https?:|x-|aac:|mp3:)/i.test(trackTitle) ||
-      /[?&=]{1}.*(stationId|collectionId|publisherId|aw_)/i.test(trackTitle);
+    const trackTitle = rawTitle || streamContent || mediaTitle || matchedFav?.title || '';
 
-    if (looksLikeRawUrl) {
-      if (streamContent && !/^(https?:|x-)/i.test(streamContent)) {
-        trackTitle = streamContent;
-      } else if (mediaTitle) {
-        trackTitle = mediaTitle;
-      } else if (matchedFav?.title) {
-        trackTitle = matchedFav.title;
-      } else {
-        trackTitle = '';
-      }
-    }
-
-    let trackArtist = extractTag(meta, 'creator') || '';
+    let trackArtist = cleanSonosText(extractTag(meta, 'creator'));
     if (!trackArtist && mediaTitle && mediaTitle !== trackTitle) {
       trackArtist = mediaTitle;
     } else if (!trackArtist && streamContent && streamContent !== trackTitle) {
       trackArtist = streamContent;
     }
 
-    const trackAlbum = extractTag(meta, 'album') || '';
+    const trackAlbum = cleanSonosText(extractTag(meta, 'album'));
     const rawArt = extractTag(meta, 'albumArtURI') || extractTag(mediaMeta, 'albumArtURI');
     const albumArtUrl = resolveArtUrl(rawArt, coordinatorIp) || matchedFav?.albumArtUrl || '';
 
