@@ -38,6 +38,7 @@ export interface AssistantResponse {
   reply: string;
   actions: AssistantActionResult[];
   usedGemini: boolean;
+  endConversation?: boolean;
 }
 
 function getTodayIso(): string {
@@ -416,6 +417,13 @@ async function executeToolCall(
     };
   }
 
+  if (name === 'end_conversation') {
+    return {
+      action: { type: 'end_conversation', summary: 'Ended voice conversation' },
+      toolOutput: { ok: true, ended: true },
+    };
+  }
+
   return { toolOutput: { error: `Unknown action: ${name}` } };
 }
 
@@ -698,6 +706,17 @@ const GEMINI_TOOLS = [
             name: { type: 'STRING', description: 'The new name for the assistant.' },
           },
           required: ['name'],
+        },
+      },
+      {
+        name: 'end_conversation',
+        description:
+          'Call this when the user says goodbye, bye, see you later, that is all, or thanks/done to end the current voice conversation.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            reason: { type: 'STRING', description: 'Optional brief reason.' },
+          },
         },
       },
       {
@@ -1202,22 +1221,27 @@ Listen carefully to the user's spoken audio.
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-2 short sentences).
 When the user asks about live sports, rankings, scores, current news, or up-to-date info, ALWAYS call the web_search tool first!
 When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, pin a note, remember/forget a fact, or set your name, ALWAYS call the matching tool function immediately.
+If the user says goodbye, bye, see you later, "that's all", or "thank you, I'm done", call end_conversation and reply with a warm, friendly goodbye!
 Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Amazon, or another store.
 Use the live family context and saved memories below to answer questions accurately.
 
 LIVE FAMILY CONTEXT:
 ${await buildHubContext()}`;
 
-  return runGeminiConversation(
+  const res = await runGeminiConversation(
     apiKey,
     model,
     systemInstruction,
     [
       { inline_data: { mime_type: mimeType, data: audioBase64 } },
       {
-        text: 'Listen to this spoken family request, execute any needed tools (web_search, shopping list, calendar, to-dos, meals, bulletin, remember_fact, set_assistant_name), and respond concisely.',
+        text: 'Listen to this spoken family request, execute any needed tools (web_search, shopping list, calendar, to-dos, meals, bulletin, remember_fact, set_assistant_name, end_conversation), and respond concisely.',
       },
     ],
     '[Voice audio request]'
   );
+  return {
+    ...res,
+    endConversation: res.actions.some((a) => a.type === 'end_conversation'),
+  };
 }

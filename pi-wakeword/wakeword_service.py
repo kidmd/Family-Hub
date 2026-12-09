@@ -54,6 +54,23 @@ def play_chime(rising: bool = True):
         print(f"[chime] skipped: {exc}")
 
 
+def _play_wav_bytes(wav_bytes: bytes):
+    """Play 16-bit WAV bytes with a short trailing silence pad so USB speakers don't clip the end."""
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+        sr = wf.getframerate()
+        channels = wf.getnchannels()
+        pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+        if channels > 1:
+            pcm = pcm.reshape(-1, channels)
+        samples = pcm.astype(np.float32) / 32768.0
+    pad_shape = (int(sr * 0.25),) if samples.ndim == 1 else (int(sr * 0.25), samples.shape[1])
+    padded = np.concatenate([samples, np.zeros(pad_shape, dtype=np.float32)], axis=0)
+    sd.play(padded, sr, blocking=True)
+    sd.wait()
+    time.sleep(0.15)
+    return sr, padded
+
+
 def speak_reply(text: str):
     """Speak reply using Family Hub Google Cloud TTS (Penny's voice) first, else Piper/espeak/Windows SAPI."""
     if not text:
@@ -69,15 +86,7 @@ def speak_reply(text: str):
         if res.ok:
             audio_b64 = res.json().get("audioContent")
             if audio_b64:
-                wav_bytes = base64.b64decode(audio_b64)
-                with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
-                    sr = wf.getframerate()
-                    channels = wf.getnchannels()
-                    pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
-                    if channels > 1:
-                        pcm = pcm.reshape(-1, channels)
-                    samples = pcm.astype(np.float32) / 32768.0
-                sd.play(samples, sr, blocking=True)
+                _play_wav_bytes(base64.b64decode(audio_b64))
                 return
     except Exception as exc:
         print(f"[cloud-tts] fallback triggered: {exc}")
@@ -126,32 +135,27 @@ _cached_goodbye_sr = 24000
 
 
 def speak_goodbye():
-    """Speak 'Goodbye' cleanly using Penny's cached Cloud TTS audio (instant after first fetch)."""
+    """Speak 'Goodbye' cleanly using Penny's cached Cloud TTS audio (never robotic SAPI)."""
     global _cached_goodbye_samples, _cached_goodbye_sr
     if _cached_goodbye_samples is not None:
         sd.play(_cached_goodbye_samples, _cached_goodbye_sr, blocking=True)
+        sd.wait()
+        time.sleep(0.15)
         return
     try:
         res = requests.post(
             f"{HUB_URL}/api/assistant/tts",
-            json={"text": "Goodbye.", "audioEncoding": "LINEAR16"},
+            json={"text": "Goodbye!", "audioEncoding": "LINEAR16"},
             timeout=10,
         )
         if res.ok and res.json().get("audioContent"):
-            wav_bytes = base64.b64decode(res.json()["audioContent"])
-            with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
-                sr = wf.getframerate()
-                channels = wf.getnchannels()
-                pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
-                if channels > 1:
-                    pcm = pcm.reshape(-1, channels)
-                _cached_goodbye_samples = pcm.astype(np.float32) / 32768.0
-                _cached_goodbye_sr = sr
-            sd.play(_cached_goodbye_samples, _cached_goodbye_sr, blocking=True)
+            sr, padded = _play_wav_bytes(base64.b64decode(res.json()["audioContent"]))
+            _cached_goodbye_samples = padded
+            _cached_goodbye_sr = sr
             return
-    except Exception:
-        pass
-    speak_reply("Goodbye.")
+    except Exception as exc:
+        print(f"[goodbye-tts] skipped: {exc}")
+    play_chime(rising=False)
 
 
 def record_until_silence(device_index, wait_for_speech_seconds: float = 5.0):
@@ -290,6 +294,9 @@ def main():
                             for a in actions:
                                 print(f"   ✅ {a.get('summary')}")
                             speak_reply(reply)
+                            if result.get("endConversation"):
+                                print("   (User said goodbye — ending conversation)")
+                                break
                         except Exception as exc:
                             print(f"❌ Hub request failed: {exc}")
                             break
