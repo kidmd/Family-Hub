@@ -642,7 +642,8 @@ const GEMINI_TOOLS = [
       },
       {
         name: 'add_todo',
-        description: 'Add a task to a family member or Household to-do list.',
+        description:
+          'ONLY call when the user explicitly asks to ADD or CREATE a new task/to-do. NEVER call this when the user is asking what is on a to-do list.',
         parameters: {
           type: 'OBJECT',
           properties: {
@@ -1164,6 +1165,7 @@ export async function processAssistantMessage(prompt: string): Promise<Assistant
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-3 short sentences).
 When the user asks about live sports, rankings, scores, current news, recent events, or anything needing up-to-date internet info, ALWAYS call the web_search tool first! Never say you don't have internet access.
 When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, pin a note, remember/forget a family fact, or set your name, ALWAYS call the matching tool function immediately.
+IMPORTANT: NEVER call add_todo, add_shopping_items, add_calendar_event, or set_meal when the user is ASKING a question (like "What is on Dad's to-do list?" or "Do we have anything on Hy-Vee?")—just answer directly from LIVE FAMILY CONTEXT!
 Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Amazon, or another store.
 Use the live family context and saved memories below (plus any recent conversation history) to answer follow-up questions accurately.
 
@@ -1241,6 +1243,7 @@ Listen carefully to the user's spoken audio.
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-2 short sentences).
 When the user asks about live sports, rankings, scores, current news, or up-to-date info, ALWAYS call the web_search tool first!
 When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, pin a note, remember/forget a fact, or set your name, ALWAYS call the matching tool function immediately.
+IMPORTANT: NEVER call add_todo, add_shopping_items, add_calendar_event, or set_meal when the user is ASKING a question (like "What is on the to-do list?")—just read the answer from LIVE FAMILY CONTEXT!
 If the user says anything that means goodbye or that they are done talking (such as "goodbye", "see you later", "that's enough for now", "I'm good", "all done", or "thanks, talk later"), call end_conversation with a warm, spontaneous farewell!
 Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Amazon, or another store.
 Use the live family context and saved memories below to answer questions accurately.
