@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import wave
 from pathlib import Path
@@ -53,9 +54,52 @@ def play_chime(rising: bool = True):
 
 
 def speak_reply(text: str):
-    """Speak reply using Piper TTS (natural neural voice) if configured, else espeak-ng."""
+    """Speak reply using Family Hub Google Cloud TTS (Penny's voice) first, else Piper/espeak/Windows SAPI."""
     if not text:
         return
+
+    # 1. Prefer Family Hub's configured Google Cloud TTS voice
+    try:
+        res = requests.post(
+            f"{HUB_URL}/api/assistant/tts",
+            json={"text": text},
+            timeout=10,
+        )
+        if res.ok:
+            audio_b64 = res.json().get("audioContent")
+            if audio_b64:
+                audio_bytes = base64.b64decode(audio_b64)
+                with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tf:
+                    tf.write(audio_bytes)
+                    mp3_path = tf.name
+                try:
+                    if sys.platform == "win32":
+                        escaped = mp3_path.replace("'", "''")
+                        ps_play = (
+                            "Add-Type -AssemblyName presentationCore; "
+                            "$p = New-Object System.Windows.Media.MediaPlayer; "
+                            f"$p.Open([uri]'{escaped}'); "
+                            "$t = 0; while (-not $p.NaturalDuration.HasTimeSpan -and $t -lt 30) { Start-Sleep -Milliseconds 50; $t++ }; "
+                            "$dur = if ($p.NaturalDuration.HasTimeSpan) { [math]::Ceiling($p.NaturalDuration.TimeSpan.TotalMilliseconds) } else { 4000 }; "
+                            "$p.Play(); Start-Sleep -Milliseconds ($dur + 150); $p.Close()"
+                        )
+                        subprocess.run(["powershell", "-NoProfile", "-Command", ps_play], check=False)
+                        return
+                    elif shutil.which("mpg123"):
+                        subprocess.run(["mpg123", "-q", mp3_path], check=False)
+                        return
+                    elif shutil.which("ffplay"):
+                        subprocess.run(["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", mp3_path], check=False)
+                        return
+                finally:
+                    try:
+                        os.remove(mp3_path)
+                    except OSError:
+                        pass
+    except Exception as exc:
+        print(f"[cloud-tts] fallback triggered: {exc}")
+
+    # 2. Local Piper / espeak / Windows fallback
     if PIPER_MODEL and shutil.which("piper") and Path(PIPER_MODEL).exists():
         try:
             proc = subprocess.Popen(

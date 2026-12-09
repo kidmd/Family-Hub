@@ -218,7 +218,9 @@ assistantRouter.post('/assistant/tts', async (req, res) => {
   if (!configured) return res.status(400).json({ error: 'Google Cloud TTS not configured' });
 
   const text = String(req.body?.text || '').trim();
-  const rawVoice = String(req.body?.voiceName || '').trim();
+  const rawVoice = String(
+    req.body?.voiceName || getSetting('hub_voice_name', '').replace(/^cloud:/i, '') || ''
+  ).trim();
   const britishAccent = Boolean(req.body?.britishAccent);
   if (!text) return res.status(400).json({ error: 'text is required' });
 

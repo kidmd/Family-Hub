@@ -572,6 +572,7 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                 const next = e.target.value;
                 setSelectedVoice(next);
                 setSavedVoiceName(next);
+                api.put('/api/settings', { hub_voice_name: next }).catch(() => {});
               }}
             >
               <option value="">Auto (Best Natural Browser Voice)</option>
