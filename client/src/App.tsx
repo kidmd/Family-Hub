@@ -58,7 +58,7 @@ import { VoiceAssistantModal } from './components/VoiceAssistantModal';
 import { MorningBriefModal } from './components/MorningBriefModal';
 import { CurrentWeatherModal } from './components/CurrentWeatherModal';
 import { PhotoUploadModal } from './components/PhotoUploadModal';
-import { speakWithHubVoice } from './utils/speechVoice';
+import { getSavedVoiceName, speakWithHubVoice } from './utils/speechVoice';
 import { formatRemaining, getTimerRemainingSeconds, TimersModal } from './components/TimersModal';
 
 function playAlarmChime() {
@@ -192,6 +192,10 @@ export const App: React.FC = () => {
         api.get<TimerItem[]>('/api/timers'),
       ]);
       setSettings(s);
+      const localVoice = getSavedVoiceName();
+      if (localVoice && s.hub_voice_name !== localVoice) {
+        api.put('/api/settings', { hub_voice_name: localVoice }).catch(() => {});
+      }
       setMembers(m);
       setEvents(ev);
       setGoogleStatus(gs);

@@ -32,9 +32,9 @@ CHUNK_SAMPLES = 1280  # 80ms frame expected by openWakeWord
 HUB_URL = os.getenv("HUB_URL", "http://localhost:3000").rstrip("/")
 WAKE_WORD = os.getenv("WAKE_WORD", "hey_jarvis")  # Built-in name OR path to custom .onnx file
 WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.55"))
-SILENCE_SECONDS = float(os.getenv("SILENCE_SECONDS", "2.6"))
+SILENCE_SECONDS = float(os.getenv("SILENCE_SECONDS", "1.1"))
 MAX_RECORD_SECONDS = float(os.getenv("MAX_RECORD_SECONDS", "18.0"))
-RMS_SILENCE_THRESHOLD = float(os.getenv("RMS_SILENCE_THRESHOLD", "380"))
+RMS_SILENCE_THRESHOLD = float(os.getenv("RMS_SILENCE_THRESHOLD", "420"))
 PIPER_MODEL = os.getenv("PIPER_MODEL", "")  # Optional path to a Piper .onnx voice model
 MIC_DEVICE = os.getenv("MIC_DEVICE", "")
 
@@ -58,44 +58,26 @@ def speak_reply(text: str):
     if not text:
         return
 
-    # 1. Prefer Family Hub's configured Google Cloud TTS voice
+    # 1. Prefer Family Hub's configured Google Cloud TTS voice (LINEAR16 WAV played directly in memory)
     try:
         res = requests.post(
             f"{HUB_URL}/api/assistant/tts",
-            json={"text": text},
+            json={"text": text, "audioEncoding": "LINEAR16"},
             timeout=10,
         )
         if res.ok:
             audio_b64 = res.json().get("audioContent")
             if audio_b64:
-                audio_bytes = base64.b64decode(audio_b64)
-                with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tf:
-                    tf.write(audio_bytes)
-                    mp3_path = tf.name
-                try:
-                    if sys.platform == "win32":
-                        escaped = mp3_path.replace("'", "''")
-                        ps_play = (
-                            "Add-Type -AssemblyName presentationCore; "
-                            "$p = New-Object System.Windows.Media.MediaPlayer; "
-                            f"$p.Open([uri]'{escaped}'); "
-                            "$t = 0; while (-not $p.NaturalDuration.HasTimeSpan -and $t -lt 30) { Start-Sleep -Milliseconds 50; $t++ }; "
-                            "$dur = if ($p.NaturalDuration.HasTimeSpan) { [math]::Ceiling($p.NaturalDuration.TimeSpan.TotalMilliseconds) } else { 4000 }; "
-                            "$p.Play(); Start-Sleep -Milliseconds ($dur + 150); $p.Close()"
-                        )
-                        subprocess.run(["powershell", "-NoProfile", "-Command", ps_play], check=False)
-                        return
-                    elif shutil.which("mpg123"):
-                        subprocess.run(["mpg123", "-q", mp3_path], check=False)
-                        return
-                    elif shutil.which("ffplay"):
-                        subprocess.run(["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", mp3_path], check=False)
-                        return
-                finally:
-                    try:
-                        os.remove(mp3_path)
-                    except OSError:
-                        pass
+                wav_bytes = base64.b64decode(audio_b64)
+                with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+                    sr = wf.getframerate()
+                    channels = wf.getnchannels()
+                    pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+                    if channels > 1:
+                        pcm = pcm.reshape(-1, channels)
+                    samples = pcm.astype(np.float32) / 32768.0
+                sd.play(samples, sr, blocking=True)
+                return
     except Exception as exc:
         print(f"[cloud-tts] fallback triggered: {exc}")
 

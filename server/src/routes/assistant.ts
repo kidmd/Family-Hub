@@ -222,6 +222,7 @@ assistantRouter.post('/assistant/tts', async (req, res) => {
     req.body?.voiceName || getSetting('hub_voice_name', '').replace(/^cloud:/i, '') || ''
   ).trim();
   const britishAccent = Boolean(req.body?.britishAccent);
+  const requestedEncoding = req.body?.audioEncoding === 'LINEAR16' ? 'LINEAR16' : 'MP3';
   if (!text) return res.status(400).json({ error: 'text is required' });
 
   try {
@@ -259,7 +260,7 @@ assistantRouter.post('/assistant/tts', async (req, res) => {
       body: JSON.stringify({
         input: { text: spokenText },
         voice: voiceSpec,
-        audioConfig: { audioEncoding: 'MP3', speakingRate: 1.0 },
+        audioConfig: { audioEncoding: requestedEncoding, speakingRate: 1.0 },
       }),
       signal: AbortSignal.timeout(8000),
     });
@@ -273,7 +274,10 @@ assistantRouter.post('/assistant/tts', async (req, res) => {
       return res.status(502).json({ error: 'No audio returned from Google Cloud TTS' });
     }
     recordTtsUsage({ voiceName: voiceSpec.name || rawVoice || 'Standard', charCount: text.length });
-    res.json({ audioContent: json.audioContent, mimeType: 'audio/mp3' });
+    res.json({
+      audioContent: json.audioContent,
+      mimeType: requestedEncoding === 'LINEAR16' ? 'audio/wav' : 'audio/mp3',
+    });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'TTS error' });
   }
