@@ -1,7 +1,9 @@
 import { db, getSetting, setSetting } from '../db/database.js';
 import { getGoogleStatus, pushCreateEventToGoogle } from './googleCalendar.js';
 import { generateMorningBrief } from './morningBrief.js';
+import { getSportsStatuses } from './sports.js';
 import { recordGeminiUsage } from './usageTracker.js';
+import { getWeather } from './weather.js';
 
 // Rolling short-term conversation buffer (last 8 messages within 15 minutes) for natural follow-up questions
 const CONVERSATION_TTL_MS = 15 * 60 * 1000;
@@ -417,19 +419,93 @@ async function executeToolCall(
   return { toolOutput: { error: `Unknown action: ${name}` } };
 }
 
-function buildHubContext(): string {
+async function buildHubContext(): Promise<string> {
   const today = getTodayIso();
+  const in7DaysDate = new Date();
+  in7DaysDate.setDate(in7DaysDate.getDate() + 7);
+  const in7DaysIso = `${in7DaysDate.getFullYear()}-${String(in7DaysDate.getMonth() + 1).padStart(2, '0')}-${String(in7DaysDate.getDate()).padStart(2, '0')}`;
+
   const nowStr = new Date().toLocaleString();
   const hubName = getSetting('hub_name', 'Our Family Hub');
   const assistantName = getSetting('assistant_name', '').trim();
-  const members = db.prepare('SELECT name FROM family_members').all() as { name: string }[];
-  const stores = db.prepare('SELECT name FROM custom_lists ORDER BY sort_order ASC').all() as { name: string }[];
-  const todayEvents = db
-    .prepare('SELECT title, start_time, all_day FROM calendar_events WHERE start_time LIKE ? ORDER BY start_time ASC')
-    .all(`${today}%`) as { title: string; start_time: string; all_day: number }[];
-  const tonightMeal = db.prepare('SELECT meal_name FROM meal_plan WHERE date = ?').get(today) as
-    | { meal_name: string }
-    | undefined;
+  const members = db.prepare('SELECT name FROM family_members ORDER BY sort_order ASC, id ASC').all() as { name: string }[];
+  const stores = db.prepare('SELECT id, name FROM custom_lists ORDER BY sort_order ASC').all() as { id: number; name: string }[];
+
+  const upcomingEvents = db
+    .prepare(
+      `SELECT ce.title, ce.start_time, ce.all_day, ce.location, fm.name as member_name
+       FROM calendar_events ce
+       LEFT JOIN family_members fm ON fm.id = ce.member_id
+       WHERE substr(ce.start_time, 1, 10) >= ? AND substr(ce.start_time, 1, 10) <= ?
+       ORDER BY ce.start_time ASC
+       LIMIT 35`
+    )
+    .all(today, in7DaysIso) as {
+      title: string;
+      start_time: string;
+      all_day: number;
+      location: string;
+      member_name: string | null;
+    }[];
+
+  const todayEvents = upcomingEvents.filter((e) => e.start_time.slice(0, 10) === today);
+  const laterEvents = upcomingEvents.filter((e) => e.start_time.slice(0, 10) > today);
+
+  const formatEv = (e: (typeof upcomingEvents)[number], includeDate: boolean) => {
+    const who = e.member_name ? ` (${e.member_name})` : '';
+    const datePart = includeDate ? `${e.start_time.slice(0, 10)} ` : '';
+    const timePart = e.all_day
+      ? 'All day'
+      : new Date(e.start_time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const loc = e.location ? ` @ ${e.location}` : '';
+    return `${datePart}${timePart}: ${e.title}${who}${loc}`;
+  };
+
+  const mealRows = db
+    .prepare('SELECT date, meal_name FROM meal_plan WHERE date >= ? AND date <= ? ORDER BY date ASC')
+    .all(today, in7DaysIso) as { date: string; meal_name: string }[];
+  const tonightMeal = mealRows.find((m) => m.date === today);
+
+  const countdownRows = db
+    .prepare('SELECT title, target_date, end_date FROM countdowns ORDER BY target_date ASC')
+    .all() as { title: string; target_date: string; end_date: string }[];
+
+  const bulletinRows = db
+    .prepare('SELECT title, body, author FROM bulletin_notes ORDER BY pinned DESC, id DESC LIMIT 10')
+    .all() as { title: string; body: string; author: string }[];
+
+  const listItems = db
+    .prepare(
+      `SELECT cl.name as list_name, li.text
+       FROM list_items li
+       JOIN custom_lists cl ON cl.id = li.list_id
+       WHERE li.completed = 0
+       ORDER BY cl.sort_order ASC, li.id DESC
+       LIMIT 60`
+    )
+    .all() as { list_name: string; text: string }[];
+  const itemsByList = new Map<string, string[]>();
+  for (const row of listItems) {
+    const arr = itemsByList.get(row.list_name) || [];
+    arr.push(row.text);
+    itemsByList.set(row.list_name, arr);
+  }
+
+  const puzzleSolves = db
+    .prepare(
+      `SELECT kind, solver_name, solve_seconds, mistakes, hints_used
+       FROM puzzle_solves
+       WHERE date_key = ?
+       ORDER BY kind ASC, mistakes ASC, hints_used ASC, solve_seconds ASC`
+    )
+    .all(today) as {
+      kind: string;
+      solver_name: string;
+      solve_seconds: number | null;
+      mistakes: number | null;
+      hints_used: number | null;
+    }[];
+
   const activeTrip = db.prepare('SELECT name, resort, start_date FROM disney_trips WHERE is_active = 1 LIMIT 1').get() as
     | { name: string; resort: string; start_date: string }
     | undefined;
@@ -452,17 +528,47 @@ function buildHubContext(): string {
     return `[${who}] ${t.title}${due}`;
   });
 
+  const [weather, sports] = await Promise.all([
+    getWeather().catch(() => null),
+    getSportsStatuses().catch(() => []),
+  ]);
+
+  const weatherLine = weather
+    ? `${weather.city}: ${Math.round(weather.temperature)}°F (${weather.description}), Today H:${Math.round(weather.high)}° L:${Math.round(weather.low)}°; Forecast: ${(weather.daily || []).slice(0, 5).map((d) => `${d.date} ${d.description} ${Math.round(d.high)}°/${Math.round(d.low)}°`).join(', ')}`
+    : 'Unavailable';
+
+  const sportsLines = sports.map((s) => {
+    const parts: string[] = [s.shortName];
+    if (s.statusType === 'live' && s.liveLine) parts.push(`LIVE: ${s.liveLine}`);
+    if (s.lastScore) parts.push(`Last: ${s.lastScore}${s.lastDetail ? ` (${s.lastDetail})` : ''}`);
+    if (s.nextGame) parts.push(`Next: ${s.nextGame}${s.nextDetail ? ` (${s.nextDetail})` : ''}`);
+    return parts.join(' | ');
+  });
+
   return [
     `Hub Name: ${hubName}`,
     ...(assistantName ? [`Your Name: ${assistantName}`] : []),
     `Current Local Date/Time: ${nowStr} (ISO date: ${today})`,
     `Family Members: ${members.map((m) => m.name).join(', ') || 'None added yet'}`,
-    `Shopping Stores: ${stores.map((s) => s.name).join(', ')}`,
-    `Today's Events: ${todayEvents.length ? todayEvents.map((e) => e.title).join('; ') : 'None'}`,
+    `Weather & Forecast: ${weatherLine}`,
+    `Today's Events: ${todayEvents.length ? todayEvents.map((e) => formatEv(e, false)).join('; ') : 'None'}`,
+    `Upcoming Events (Next 7 Days): ${laterEvents.length ? laterEvents.map((e) => formatEv(e, true)).join('; ') : 'None'}`,
+    `Countdowns: ${countdownRows.length ? countdownRows.map((c) => `${c.title} (${c.target_date}${c.end_date ? ` to ${c.end_date}` : ''})`).join('; ') : 'None'}`,
     `Open To-Dos: ${todoLines.length ? todoLines.join('; ') : 'None'}`,
+    `Shopping Stores: ${stores.map((s) => s.name).join(', ')}`,
+    `Active Shopping / List Items: ${
+      itemsByList.size > 0
+        ? Array.from(itemsByList.entries())
+            .map(([listName, items]) => `${listName}: ${items.join(', ')}`)
+            .join(' | ')
+        : 'None'
+    }`,
     `Tonight's Dinner: ${tonightMeal ? tonightMeal.meal_name : 'Not planned yet'}`,
+    `Weekly Meal Plan: ${mealRows.length ? mealRows.map((m) => `${m.date}: ${m.meal_name}`).join('; ') : 'None planned'}`,
+    `Bulletin Board Notes: ${bulletinRows.length ? bulletinRows.map((b) => `${b.title ? `${b.title}: ` : ''}${b.body}${b.author ? ` (${b.author})` : ''}`).join(' | ') : 'None'}`,
+    `Today's Puzzle Solvers: ${puzzleSolves.length ? puzzleSolves.map((p) => `${p.kind}: ${p.solver_name} (${p.solve_seconds ?? '?'}s, ${p.kind === 'connections' ? `${p.mistakes ?? 0} mistakes` : `${p.hints_used ?? 0} hints`})`).join('; ') : 'None yet today'}`,
+    `Sports & Reinsvold Hockey League: ${sportsLines.join(' ; ') || 'Unavailable'}`,
     `Next Disney Trip: ${activeTrip ? `${activeTrip.name} (${activeTrip.resort}) starting ${activeTrip.start_date}` : 'Not set yet'}`,
-    `Favorite Sports Teams: Nebraska Cornhuskers Football, Nebraska Cornhuskers Volleyball, Notre Dame Fighting Irish Football, Benedictine College Football, Los Angeles Kings, Anaheim Ducks, Iowa Wild, Buffalo Bills, Buffalo Sabres, Los Angeles Dodgers, Reinsvold Hockey League (Bubble Hockey)`,
     ...(memories.length > 0
       ? [`Saved Family Memories:\n${memories.map((m) => `- ${m.fact}`).join('\n')}`]
       : []),
@@ -1014,6 +1120,7 @@ export async function processAssistantMessage(prompt: string): Promise<Assistant
     return localFallback(prompt);
   }
 
+  const liveContext = await buildHubContext();
   const systemInstruction = `${buildPersonaHeader()}
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-3 short sentences).
 When the user asks about live sports, rankings, scores, current news, recent events, or anything needing up-to-date internet info, ALWAYS call the web_search tool first! Never say you don't have internet access.
@@ -1022,7 +1129,7 @@ Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Ama
 Use the live family context and saved memories below (plus any recent conversation history) to answer follow-up questions accurately.
 
 LIVE FAMILY CONTEXT:
-${buildHubContext()}`;
+${liveContext}`;
 
   // Fast single-pass path for informational questions (uses live Google Search grounding + family context + recent history in 1 round-trip)
   if (isLikelyInfoQuestion(prompt)) {
@@ -1040,7 +1147,7 @@ Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful hos
 Use live Google Search when needed for sports standings, scores, news, weather, or current facts, and use the live family context, saved memories, and recent conversation history below for family or follow-up questions.
 
 LIVE FAMILY CONTEXT:
-${buildHubContext()}`,
+${liveContext}`,
               },
             ],
           },
@@ -1099,7 +1206,7 @@ Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Ama
 Use the live family context and saved memories below to answer questions accurately.
 
 LIVE FAMILY CONTEXT:
-${buildHubContext()}`;
+${await buildHubContext()}`;
 
   return runGeminiConversation(
     apiKey,
