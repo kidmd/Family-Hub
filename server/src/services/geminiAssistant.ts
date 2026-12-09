@@ -1,6 +1,16 @@
 import { db, getSetting, setSetting } from '../db/database.js';
 import { getGoogleStatus, pushCreateEventToGoogle } from './googleCalendar.js';
 import { generateMorningBrief } from './morningBrief.js';
+import {
+  controlTransport,
+  discoverSonosDevices,
+  getSonosFavorites,
+  getSonosStatus,
+  groupRooms,
+  playSonosFavorite,
+  setRoomVolume,
+  ungroupRoom,
+} from './sonos.js';
 import { getSportsStatuses } from './sports.js';
 import { recordGeminiUsage } from './usageTracker.js';
 import { getWeather } from './weather.js';
@@ -434,6 +444,160 @@ async function executeToolCall(
     };
   }
 
+  if (name === 'sonos_play_favorite') {
+    const favQuery = String(args.favorite_name || '').trim().toLowerCase();
+    const rawRooms = Array.isArray(args.room_names)
+      ? args.room_names.map((r) => String(r).trim()).filter(Boolean)
+      : args.room_names
+      ? [String(args.room_names).trim()]
+      : [];
+
+    const [devices, favorites] = await Promise.all([
+      discoverSonosDevices(),
+      getSonosFavorites(),
+    ]);
+    if (devices.length === 0) {
+      return { toolOutput: { ok: false, error: 'No Sonos speakers found on the network' } };
+    }
+    if (favorites.length === 0) {
+      return { toolOutput: { ok: false, error: 'No Sonos Favorites found' } };
+    }
+
+    const fav =
+      favorites.find((f) => f.title.toLowerCase() === favQuery) ||
+      favorites.find((f) => f.title.toLowerCase().includes(favQuery)) ||
+      favorites.find((f) => favQuery.split(/\s+/).some((w) => w.length > 2 && f.title.toLowerCase().includes(w)));
+    if (!fav) {
+      return {
+        toolOutput: {
+          ok: false,
+          error: `Could not find "${args.favorite_name}" in Sonos Favorites. Available: ${favorites.map((f) => f.title).join(', ')}`,
+        },
+      };
+    }
+
+    const wantsAll =
+      rawRooms.length === 0 ||
+      rawRooms.some((r) => /everywhere|all|whole\s*house|house/i.test(r));
+    const matchedDevices = wantsAll
+      ? devices
+      : devices.filter((d) =>
+          rawRooms.some((rn) => d.name.toLowerCase().includes(rn.toLowerCase()) || rn.toLowerCase().includes(d.name.toLowerCase()))
+        );
+    const targetDevices = matchedDevices.length > 0 ? matchedDevices : devices;
+    const coordinatorIp = targetDevices[0].ip;
+    const roomIps = targetDevices.map((d) => d.ip);
+
+    await playSonosFavorite({
+      coordinatorIp,
+      uri: fav.uri,
+      metadata: fav.metadata,
+      roomIps,
+    });
+    const targetDesc = wantsAll || targetDevices.length === devices.length
+      ? 'Everywhere'
+      : targetDevices.map((d) => d.name).join(' and ');
+    const summary = `Playing "${fav.title}" on ${targetDesc}`;
+    return {
+      action: { type: 'sonos', summary },
+      toolOutput: { ok: true, summary, favorite: fav.title, rooms: targetDesc },
+    };
+  }
+
+  if (name === 'sonos_control') {
+    const action = String(args.action || '').trim().toLowerCase() as 'play' | 'pause' | 'stop' | 'next' | 'previous';
+    const roomName = String(args.room_name || '').trim().toLowerCase();
+    const status = await getSonosStatus();
+    if (status.rooms.length === 0) {
+      return { toolOutput: { ok: false, error: 'No Sonos speakers found' } };
+    }
+
+    const isAll = !roomName || /everywhere|all|house/i.test(roomName);
+    const targets = isAll
+      ? Array.from(new Set(status.rooms.map((r) => r.coordinatorIp)))
+      : Array.from(
+          new Set(
+            status.rooms
+              .filter((r) => r.name.toLowerCase().includes(roomName) || roomName.includes(r.name.toLowerCase()))
+              .map((r) => r.coordinatorIp)
+          )
+        );
+    if (targets.length === 0) {
+      return { toolOutput: { ok: false, error: `Room "${args.room_name}" not found` } };
+    }
+    await Promise.all(targets.map((ip) => controlTransport(ip, action).catch(() => {})));
+    const summary = `${action[0].toUpperCase() + action.slice(1)} Sonos (${isAll ? 'all rooms' : args.room_name})`;
+    return { action: { type: 'sonos', summary }, toolOutput: { ok: true, summary } };
+  }
+
+  if (name === 'sonos_volume') {
+    const roomName = String(args.room_name || '').trim().toLowerCase();
+    const status = await getSonosStatus();
+    if (status.rooms.length === 0) {
+      return { toolOutput: { ok: false, error: 'No Sonos speakers found' } };
+    }
+    const isAll = !roomName || /everywhere|all|house/i.test(roomName);
+    const matched = isAll
+      ? status.rooms
+      : status.rooms.filter((r) => r.name.toLowerCase().includes(roomName) || roomName.includes(r.name.toLowerCase()));
+    if (matched.length === 0) {
+      return { toolOutput: { ok: false, error: `Room "${args.room_name}" not found` } };
+    }
+
+    const absVol = args.volume !== undefined ? Number(args.volume) : undefined;
+    const delta = args.delta !== undefined ? Number(args.delta) : undefined;
+    const muted = args.muted !== undefined ? Boolean(args.muted) : undefined;
+
+    await Promise.all(
+      matched.map((r) => {
+        const nextVol =
+          absVol !== undefined
+            ? Math.max(0, Math.min(100, Math.round(absVol)))
+            : delta !== undefined
+            ? Math.max(0, Math.min(100, Math.round(r.volume + delta)))
+            : undefined;
+        return setRoomVolume(r.ip, { volume: nextVol, muted });
+      })
+    );
+    const targetDesc = isAll ? 'all speakers' : matched.map((r) => r.name).join(' and ');
+    const summary =
+      muted !== undefined
+        ? `${muted ? 'Muted' : 'Unmuted'} ${targetDesc}`
+        : absVol !== undefined
+        ? `Set ${targetDesc} volume to ${Math.round(absVol)}%`
+        : `Adjusted ${targetDesc} volume`;
+    return { action: { type: 'sonos', summary }, toolOutput: { ok: true, summary } };
+  }
+
+  if (name === 'sonos_group') {
+    const action = String(args.action || 'group').trim().toLowerCase();
+    const rawRooms = Array.isArray(args.room_names) ? args.room_names.map((r) => String(r).trim()) : [];
+    const devices = await discoverSonosDevices();
+    if (devices.length === 0) {
+      return { toolOutput: { ok: false, error: 'No Sonos speakers found' } };
+    }
+    if (action === 'group_all') {
+      await groupRooms(devices[0].ip, devices.slice(1).map((d) => d.ip));
+      const summary = 'Grouped all Sonos speakers together';
+      return { action: { type: 'sonos', summary }, toolOutput: { ok: true, summary } };
+    }
+    const matched = devices.filter((d) =>
+      rawRooms.some((rn) => d.name.toLowerCase().includes(rn.toLowerCase()) || rn.toLowerCase().includes(d.name.toLowerCase()))
+    );
+    if (action === 'ungroup') {
+      if (matched.length === 0) return { toolOutput: { ok: false, error: 'Specify which room to ungroup' } };
+      await Promise.all(matched.map((d) => ungroupRoom(d.ip)));
+      const summary = `Ungrouped ${matched.map((d) => d.name).join(' and ')}`;
+      return { action: { type: 'sonos', summary }, toolOutput: { ok: true, summary } };
+    }
+    if (matched.length < 2) {
+      return { toolOutput: { ok: false, error: 'Need at least 2 rooms to group together' } };
+    }
+    await groupRooms(matched[0].ip, matched.slice(1).map((d) => d.ip));
+    const summary = `Grouped ${matched.map((d) => d.name).join(' + ')}`;
+    return { action: { type: 'sonos', summary }, toolOutput: { ok: true, summary } };
+  }
+
   return { toolOutput: { error: `Unknown action: ${name}` } };
 }
 
@@ -546,9 +710,10 @@ async function buildHubContext(): Promise<string> {
     return `[${who}] ${t.title}${due}`;
   });
 
-  const [weather, sports] = await Promise.all([
+  const [weather, sports, sonos] = await Promise.all([
     getWeather().catch(() => null),
     getSportsStatuses().catch(() => []),
+    getSonosStatus().catch(() => null),
   ]);
 
   const weatherLine = weather
@@ -586,6 +751,8 @@ async function buildHubContext(): Promise<string> {
     `Bulletin Board Notes: ${bulletinRows.length ? bulletinRows.map((b) => `${b.title ? `${b.title}: ` : ''}${b.body}${b.author ? ` (${b.author})` : ''}`).join(' | ') : 'None'}`,
     `Today's Puzzle Solvers: ${puzzleSolves.length ? puzzleSolves.map((p) => `${p.kind}: ${p.solver_name} (${p.solve_seconds ?? '?'}s, ${p.kind === 'connections' ? `${p.mistakes ?? 0} mistakes` : `${p.hints_used ?? 0} hints`})`).join('; ') : 'None yet today'}`,
     `Sports & Reinsvold Hockey League: ${sportsLines.join(' ; ') || 'Unavailable'}`,
+    `Sonos Speakers: ${sonos?.rooms.length ? sonos.rooms.map((r) => `${r.name} (${r.transportState}, vol ${r.volume}%${r.trackTitle ? `, playing ${r.trackTitle}` : ''})`).join('; ') : 'None found'}`,
+    `Sonos Favorites: ${sonos?.favorites.length ? sonos.favorites.map((f) => `${f.title} [${f.serviceLabel}]`).join(', ') : 'None'}`,
     `Next Disney Trip: ${activeTrip ? `${activeTrip.name} (${activeTrip.resort}) starting ${activeTrip.start_date}` : 'Not set yet'}`,
     ...(memories.length > 0
       ? [`Saved Family Memories:\n${memories.map((m) => `- ${m.fact}`).join('\n')}`]
@@ -771,6 +938,63 @@ const GEMINI_TOOLS = [
             body: { type: 'STRING' },
           },
           required: ['body'],
+        },
+      },
+      {
+        name: 'sonos_play_favorite',
+        description:
+          'Play a Sonos Favorite or Spotify playlist/station on one or more Sonos speakers or Everywhere.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            favorite_name: {
+              type: 'STRING',
+              description: 'Name of the Sonos Favorite / Spotify playlist / radio station (e.g. "Reinsvold Christmas", "Disney Long Run", "2000s Country").',
+            },
+            room_names: {
+              type: 'ARRAY',
+              items: { type: 'STRING' },
+              description: 'Room name(s) such as ["Kitchen"], ["Kitchen", "Foyer"], or ["everywhere"]. Omit or use ["everywhere"] for all rooms.',
+            },
+          },
+          required: ['favorite_name'],
+        },
+      },
+      {
+        name: 'sonos_control',
+        description: 'Control Sonos playback: play, pause, stop, next track, or previous track.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            action: { type: 'STRING', description: 'One of: play, pause, stop, next, previous.' },
+            room_name: { type: 'STRING', description: 'Optional room name (e.g. Kitchen, Foyer, Pool), or omit for all rooms.' },
+          },
+          required: ['action'],
+        },
+      },
+      {
+        name: 'sonos_volume',
+        description: 'Set or adjust volume, or mute/unmute Sonos speaker(s).',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            room_name: { type: 'STRING', description: 'Optional room name (e.g. Kitchen, Pool), or omit for all speakers.' },
+            volume: { type: 'NUMBER', description: 'Exact volume 0-100 (e.g. 25).' },
+            delta: { type: 'NUMBER', description: 'Relative volume change (e.g. +10 for louder, -10 for quieter).' },
+            muted: { type: 'BOOLEAN', description: 'True to mute, false to unmute.' },
+          },
+        },
+      },
+      {
+        name: 'sonos_group',
+        description: 'Group or ungroup Sonos speakers.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            action: { type: 'STRING', description: 'One of: group, ungroup, group_all.' },
+            room_names: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Rooms to group or ungroup.' },
+          },
+          required: ['action'],
         },
       },
     ],
@@ -1139,7 +1363,7 @@ function isHubContextQuestion(prompt: string): boolean {
 function isLikelyInfoQuestion(prompt: string): boolean {
   const lower = prompt.trim().toLowerCase();
   const hasActionVerb =
-    /\b(add|put|buy|need|get|remind|timer|alarm|schedule|book|plan|pin|note|create|set|make|remember|forget|call yourself|your name is|rename)\b/.test(
+    /\b(add|put|buy|need|get|remind|timer|alarm|schedule|book|plan|pin|note|create|set|make|remember|forget|call yourself|your name is|rename|play|pause|stop|skip|next|previous|mute|unmute|volume|louder|quieter|turn up|turn down|group|ungroup|sonos|spotify)\b/.test(
       lower
     );
   if (hasActionVerb) return false;
