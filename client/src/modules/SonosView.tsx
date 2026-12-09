@@ -116,6 +116,37 @@ export function SonosView() {
     return rooms.filter((r) => r.coordinatorIp === activeRoom.coordinatorIp);
   }, [rooms, activeRoom]);
 
+  const speakerGroups = useMemo(() => {
+    const byCoord = new Map<string, SonosRoom[]>();
+    for (const r of rooms) {
+      const list = byCoord.get(r.coordinatorIp) || [];
+      list.push(r);
+      byCoord.set(r.coordinatorIp, list);
+    }
+    return Array.from(byCoord.entries())
+      .map(([coordinatorIp, members]) => {
+        const sorted = [...members].sort((a, b) => {
+          if (a.ip === coordinatorIp) return -1;
+          if (b.ip === coordinatorIp) return 1;
+          return a.name.localeCompare(b.name);
+        });
+        const coord = sorted[0];
+        return {
+          coordinatorIp,
+          coordinator: coord,
+          members: sorted,
+        };
+      })
+      .sort((a, b) => {
+        // Playing groups first, then multi-room groups, then alphabetical
+        const aPlaying = a.coordinator.transportState === 'PLAYING' ? 0 : 1;
+        const bPlaying = b.coordinator.transportState === 'PLAYING' ? 0 : 1;
+        if (aPlaying !== bPlaying) return aPlaying - bPlaying;
+        if (a.members.length !== b.members.length) return b.members.length - a.members.length;
+        return a.coordinator.name.localeCompare(b.coordinator.name);
+      });
+  }, [rooms]);
+
   const isPlaying = activeRoom?.transportState === 'PLAYING';
 
   const filteredFavorites = useMemo(() => {
@@ -578,13 +609,18 @@ export function SonosView() {
               </div>
             </div>
 
-            {/* Rooms & Volume Card */}
+            {/* Active Groups & Speakers Card */}
             <div className="card">
               <div className="card-header">
-                <h3 className="card-title">
-                  <Speaker size={18} style={{ color: 'var(--gold)' }} />
-                  Rooms &amp; Volume
-                </h3>
+                <div>
+                  <h3 className="card-title">
+                    <Speaker size={18} style={{ color: 'var(--gold)' }} />
+                    Speaker Groups ({speakerGroups.length})
+                  </h3>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                    Each group plays independently — click a group to control it
+                  </div>
+                </div>
                 {rooms.length > 1 && (
                   <button
                     className="btn btn-sm"
@@ -596,127 +632,288 @@ export function SonosView() {
                 )}
               </div>
 
-              <div className="stack" style={{ gap: 10 }}>
-                {rooms.map((room) => {
-                  const vol = localVolumes[room.ip] ?? room.volume;
-                  const isInGroup = activeRoom && room.coordinatorIp === activeRoom.coordinatorIp;
-                  const isCoord = room.ip === room.coordinatorIp;
-                  const groupSize = rooms.filter((r) => r.coordinatorIp === room.coordinatorIp).length;
+              <div className="stack" style={{ gap: 12 }}>
+                {speakerGroups.map((group) => {
+                  const coord = group.coordinator;
+                  const groupPlaying = coord.transportState === 'PLAYING';
+                  const groupPaused = coord.transportState === 'PAUSED_PLAYBACK';
+                  const isGroupSelected =
+                    target !== 'everywhere' && group.members.some((m) => m.ip === target);
+                  const isMulti = group.members.length > 1;
 
                   return (
                     <div
-                      key={room.ip}
+                      key={group.coordinatorIp}
                       style={{
                         background: 'var(--surface-alt)',
-                        border: '1.5px solid var(--border)',
-                        borderRadius: 14,
-                        padding: '12px 14px',
+                        border: isGroupSelected
+                          ? '2px solid var(--gold)'
+                          : '1.5px solid var(--border)',
+                        borderRadius: 16,
+                        padding: 12,
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 10,
                       }}
                     >
-                      <div className="row" style={{ justifyContent: 'space-between' }}>
-                        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                          <span style={{ fontWeight: 800, fontSize: 15 }}>{room.name}</span>
-                          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                            {room.model}
-                          </span>
-                          {room.transportState === 'PLAYING' && (
-                            <span
-                              className="badge"
+                      {/* Group Listening Header */}
+                      <div
+                        className="row"
+                        style={{
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          paddingBottom: 10,
+                          borderBottom: '1px solid var(--border)',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setTarget(group.coordinatorIp)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            flex: 1,
+                            minWidth: 0,
+                            background: 'transparent',
+                            border: 'none',
+                            padding: 0,
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                          }}
+                          title="Click to select this group"
+                        >
+                          <div
+                            style={{
+                              width: 44,
+                              height: 44,
+                              borderRadius: 10,
+                              overflow: 'hidden',
+                              flexShrink: 0,
+                              background: 'var(--surface)',
+                              border: '1px solid var(--border)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            {coord.albumArtUrl ? (
+                              <img
+                                src={coord.albumArtUrl}
+                                alt={coord.trackTitle || coord.name}
+                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                              />
+                            ) : (
+                              <Disc3 size={20} style={{ color: 'var(--gold)' }} />
+                            )}
+                          </div>
+
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 800, fontSize: 14, color: 'var(--text)' }}>
+                                {isMulti
+                                  ? `${coord.name} + ${group.members.length - 1}`
+                                  : coord.name}
+                              </span>
+                              <span
+                                className="badge"
+                                style={{
+                                  fontSize: 10,
+                                  padding: '2px 7px',
+                                  background: groupPlaying
+                                    ? 'rgba(39, 103, 73, 0.14)'
+                                    : 'var(--surface)',
+                                  color: groupPlaying ? 'var(--success)' : 'var(--text-muted)',
+                                }}
+                              >
+                                {groupPlaying ? 'Playing' : groupPaused ? 'Paused' : 'Idle'}
+                              </span>
+                            </div>
+                            <div
                               style={{
-                                background: 'rgba(39, 103, 73, 0.14)',
-                                color: 'var(--success)',
-                                fontSize: 11,
+                                fontSize: 12,
+                                color: 'var(--text-muted)',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                marginTop: 2,
                               }}
                             >
-                              Playing
-                            </span>
-                          )}
-                          {groupSize > 1 && !isCoord && (
-                            <span className="badge" style={{ fontSize: 11 }}>
-                              Grouped
-                            </span>
-                          )}
-                        </div>
+                              {coord.trackTitle
+                                ? `${coord.trackTitle}${coord.trackArtist ? ` · ${coord.trackArtist}` : ''}`
+                                : 'Nothing playing'}
+                            </div>
+                          </div>
+                        </button>
 
-                        <div className="row" style={{ gap: 6 }}>
-                          {room.transportState === 'PLAYING' && (
-                            <button
-                              className="btn btn-sm btn-danger"
-                              onClick={() => handleTransport('stop', room.coordinatorIp)}
-                              disabled={busyKey !== null}
-                              title={`Stop ${room.name}`}
-                              style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
-                            >
-                              <Square size={11} fill="currentColor" />
-                              Stop
-                            </button>
-                          )}
-                          {activeRoom && room.ip !== activeRoom.coordinatorIp && (
+                        {/* Group Transport Quick Actions */}
+                        <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                          {(groupPlaying || groupPaused || coord.trackTitle) && (
                             <button
                               className="btn btn-sm"
-                              onClick={() => handleToggleGroupMember(room)}
+                              onClick={() =>
+                                handleTransport(groupPlaying ? 'pause' : 'play', group.coordinatorIp)
+                              }
                               disabled={busyKey !== null}
-                              style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
+                              title={groupPlaying ? 'Pause group' : 'Play group'}
+                              style={{ minHeight: 32, width: 34, padding: 0 }}
                             >
-                              {isInGroup ? <Unlink size={12} /> : <Link2 size={12} />}
-                              {isInGroup ? 'Ungroup' : 'Join'}
+                              {groupPlaying ? (
+                                <Pause size={14} fill="currentColor" />
+                              ) : (
+                                <Play size={14} fill="currentColor" />
+                              )}
+                            </button>
+                          )}
+                          {(groupPlaying || groupPaused) && (
+                            <button
+                              className="btn btn-sm btn-danger"
+                              onClick={() => handleTransport('stop', group.coordinatorIp)}
+                              disabled={busyKey !== null}
+                              title="Stop group"
+                              style={{ minHeight: 32, width: 34, padding: 0 }}
+                            >
+                              <Square size={12} fill="currentColor" />
                             </button>
                           )}
                         </div>
                       </div>
 
-                      <div className="row" style={{ gap: 10 }}>
-                        <button
-                          className="btn btn-sm"
-                          onClick={() => handleToggleMute(room)}
-                          title={room.muted ? 'Unmute' : 'Mute'}
-                          style={{
-                            minHeight: 34,
-                            width: 38,
-                            padding: 0,
-                            color: room.muted ? 'var(--danger)' : 'var(--text)',
-                          }}
-                        >
-                          {room.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-                        </button>
+                      {/* Speakers inside this group */}
+                      <div className="stack" style={{ gap: 8 }}>
+                        {group.members.map((room) => {
+                          const vol = localVolumes[room.ip] ?? room.volume;
+                          const isInActiveTargetGroup =
+                            activeRoom && room.coordinatorIp === activeRoom.coordinatorIp;
 
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          value={vol}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            setLocalVolumes((prev) => ({ ...prev, [room.ip]: val }));
-                          }}
-                          onMouseUp={(e) =>
-                            handleVolumeCommit(room.ip, Number((e.target as HTMLInputElement).value))
-                          }
-                          onTouchEnd={(e) =>
-                            handleVolumeCommit(room.ip, Number((e.target as HTMLInputElement).value))
-                          }
-                          style={{
-                            flex: 1,
-                            accentColor: 'var(--gold)',
-                            cursor: 'pointer',
-                            height: 6,
-                          }}
-                        />
+                          return (
+                            <div
+                              key={room.ip}
+                              style={{
+                                background: 'var(--surface)',
+                                border: '1px solid var(--border)',
+                                borderRadius: 12,
+                                padding: '8px 10px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 6,
+                              }}
+                            >
+                              <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
+                                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                                  <span style={{ fontWeight: 700, fontSize: 13 }}>{room.name}</span>
+                                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                    {room.model}
+                                  </span>
+                                </div>
 
-                        <span
-                          style={{
-                            width: 38,
-                            textAlign: 'right',
-                            fontSize: 13,
-                            fontWeight: 700,
-                            color: 'var(--text-muted)',
-                          }}
-                        >
-                          {vol}%
-                        </span>
+                                <div className="row" style={{ gap: 6 }}>
+                                  {isMulti && (
+                                    <button
+                                      className="btn btn-sm"
+                                      onClick={async () => {
+                                        setBusyKey(`ungroup-${room.ip}`);
+                                        try {
+                                          const res = await fetch('/api/sonos/group', {
+                                            method: 'POST',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({ action: 'ungroup', ip: room.ip }),
+                                          });
+                                          if (!res.ok) throw new Error('Ungroup failed');
+                                          showToast('ok', `Separated ${room.name}`);
+                                          await fetchStatus(false);
+                                        } catch (err) {
+                                          showToast(
+                                            'err',
+                                            err instanceof Error ? err.message : 'Ungroup failed'
+                                          );
+                                        } finally {
+                                          setBusyKey(null);
+                                        }
+                                      }}
+                                      disabled={busyKey !== null}
+                                      style={{ minHeight: 28, padding: '0 8px', fontSize: 11 }}
+                                      title={`Separate ${room.name} into its own zone`}
+                                    >
+                                      <Unlink size={11} />
+                                      Ungroup
+                                    </button>
+                                  )}
+
+                                  {activeRoom && !isInActiveTargetGroup && (
+                                    <button
+                                      className="btn btn-sm"
+                                      onClick={() => handleToggleGroupMember(room)}
+                                      disabled={busyKey !== null}
+                                      style={{ minHeight: 28, padding: '0 8px', fontSize: 11 }}
+                                      title={`Join ${activeRoom.name}`}
+                                    >
+                                      <Link2 size={11} />
+                                      Join {activeRoom.name}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="row" style={{ gap: 10 }}>
+                                <button
+                                  className="btn btn-sm"
+                                  onClick={() => handleToggleMute(room)}
+                                  title={room.muted ? 'Unmute' : 'Mute'}
+                                  style={{
+                                    minHeight: 30,
+                                    width: 34,
+                                    padding: 0,
+                                    color: room.muted ? 'var(--danger)' : 'var(--text)',
+                                  }}
+                                >
+                                  {room.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                                </button>
+
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  value={vol}
+                                  onChange={(e) => {
+                                    const val = Number(e.target.value);
+                                    setLocalVolumes((prev) => ({ ...prev, [room.ip]: val }));
+                                  }}
+                                  onMouseUp={(e) =>
+                                    handleVolumeCommit(
+                                      room.ip,
+                                      Number((e.target as HTMLInputElement).value)
+                                    )
+                                  }
+                                  onTouchEnd={(e) =>
+                                    handleVolumeCommit(
+                                      room.ip,
+                                      Number((e.target as HTMLInputElement).value)
+                                    )
+                                  }
+                                  style={{
+                                    flex: 1,
+                                    accentColor: 'var(--gold)',
+                                    cursor: 'pointer',
+                                    height: 6,
+                                  }}
+                                />
+
+                                <span
+                                  style={{
+                                    width: 36,
+                                    textAlign: 'right',
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    color: 'var(--text-muted)',
+                                  }}
+                                >
+                                  {vol}%
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   );
