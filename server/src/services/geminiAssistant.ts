@@ -1083,7 +1083,12 @@ async function runGeminiConversation(
           : actions.length > 0
           ? `All set! ${actions.map((a) => a.summary).join('. ')}.`
           : 'Done!');
-      return { reply, actions, usedGemini: true };
+      return {
+        reply,
+        actions,
+        usedGemini: true,
+        endConversation: Boolean(endAct),
+      };
     }
 
     // Feed live web search results back to Gemini so it can answer the user's question!
