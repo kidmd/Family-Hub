@@ -271,7 +271,9 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                   {tonightMeal ? tonightMeal.meal_name : 'Chef’s Choice Night'}
                 </div>
                 <p className="newspaper-body" style={{ margin: '6px 0 0' }}>
-                  {tonightMeal?.notes || 'No dinner set yet — open Meals to pick a favorite from the Recipe Box.'}
+                  {tonightMeal
+                    ? tonightMeal.notes || 'On tonight’s family dinner menu.'
+                    : 'No dinner set yet — open Meals to pick a favorite from the Recipe Box.'}
                 </p>
               </div>
 

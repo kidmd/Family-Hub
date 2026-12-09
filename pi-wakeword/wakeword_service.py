@@ -478,71 +478,76 @@ def main():
 
     cooldown_until = 0.0
 
-    with sd.InputStream(
-        samplerate=SAMPLE_RATE,
-        channels=1,
-        dtype="int16",
-        blocksize=CHUNK_SAMPLES,
-        device=device_index,
-    ) as stream:
-        while True:
-            data, _ = stream.read(CHUNK_SAMPLES)
-            pcm = data[:, 0]
-            prediction = model.predict(pcm)
+    while True:
+        try:
+            with sd.InputStream(
+                samplerate=SAMPLE_RATE,
+                channels=1,
+                dtype="int16",
+                blocksize=CHUNK_SAMPLES,
+                device=device_index,
+            ) as stream:
+                while True:
+                    data, _ = stream.read(CHUNK_SAMPLES)
+                    pcm = data[:, 0]
+                    prediction = model.predict(pcm)
 
-            now = time.time()
-            if now < cooldown_until:
-                continue
+                    now = time.time()
+                    if now < cooldown_until:
+                        continue
 
-            triggered = any(score >= WAKE_THRESHOLD for score in prediction.values())
-            if triggered:
-                print("\n✨ Wake word detected! Listening for your request...")
-                stream.stop()
-                set_voice_active(True)
-                try:
-                    turn = 0
-                    while True:
-                        play_chime(rising=True)
-                        wait_sec = 5.0 if turn == 0 else FOLLOWUP_WAIT_SECONDS
-                        streamed_text, wav_bytes = listen_and_stream_transcribe(
-                            device_index, wait_for_speech_seconds=wait_sec
-                        )
-                        if not wav_bytes:
-                            if turn == 0:
-                                print("   (No speech detected)")
-                                play_chime(rising=False)
-                            else:
-                                print("   (Conversation ended)")
-                                speak_goodbye()
-                            break
-
-                        play_chime(rising=False)
+                    triggered = any(score >= WAKE_THRESHOLD for score in prediction.values())
+                    if triggered:
+                        print("\n✨ Wake word detected! Listening for your request...")
+                        stream.stop()
+                        set_voice_active(True)
                         try:
-                            if streamed_text:
-                                result = send_text_to_hub(streamed_text)
-                            else:
-                                result = send_audio_to_hub(wav_bytes)
-                            reply = result.get("reply", "")
-                            actions = result.get("actions", [])
-                            print(f"💬 Reply: {reply}")
-                            for a in actions:
-                                print(f"   ✅ {a.get('summary')}")
-                            speak_reply(reply)
-                            if result.get("endConversation"):
-                                print("   (User said goodbye — ending conversation)")
-                                break
-                        except Exception as exc:
-                            print(f"❌ Hub request failed: {exc}")
-                            break
+                            turn = 0
+                            while True:
+                                play_chime(rising=True)
+                                wait_sec = 5.0 if turn == 0 else FOLLOWUP_WAIT_SECONDS
+                                streamed_text, wav_bytes = listen_and_stream_transcribe(
+                                    device_index, wait_for_speech_seconds=wait_sec
+                                )
+                                if not wav_bytes:
+                                    if turn == 0:
+                                        print("   (No speech detected)")
+                                        play_chime(rising=False)
+                                    else:
+                                        print("   (Conversation ended)")
+                                        speak_goodbye()
+                                    break
 
-                        turn += 1
-                        print(f"👂 Listening for follow-up ({FOLLOWUP_WAIT_SECONDS:.0f}s)...")
-                finally:
-                    set_voice_active(False)
+                                play_chime(rising=False)
+                                try:
+                                    if streamed_text:
+                                        result = send_text_to_hub(streamed_text)
+                                    else:
+                                        result = send_audio_to_hub(wav_bytes)
+                                    reply = result.get("reply", "")
+                                    actions = result.get("actions", [])
+                                    print(f"💬 Reply: {reply}")
+                                    for a in actions:
+                                        print(f"   ✅ {a.get('summary')}")
+                                    speak_reply(reply)
+                                    if result.get("endConversation"):
+                                        print("   (User said goodbye — ending conversation)")
+                                        break
+                                except Exception as exc:
+                                    print(f"❌ Hub request failed: {exc}")
+                                    break
 
-                model.reset()
-                cooldown_until = time.time() + 1.5
-                stream.start()
+                                turn += 1
+                                print(f"👂 Listening for follow-up ({FOLLOWUP_WAIT_SECONDS:.0f}s)...")
+                        finally:
+                            set_voice_active(False)
+
+                        model.reset()
+                        cooldown_until = time.time() + 1.5
+                        stream.start()
+        except sd.PortAudioError as exc:
+            print(f"⚠️ Audio stream reset ({exc}); reopening mic in 1.5s...")
+            time.sleep(1.5)
 
 
 if __name__ == "__main__":
