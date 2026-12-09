@@ -104,9 +104,10 @@ export const OverviewView: React.FC<Props> = ({
 
   return (
     <div className="stack" style={{ paddingBottom: 24 }}>
-      {/* Top Row: All Active Countdowns Hero Banner (desktop/wall) + 5-Day Weather */}
-      <div className="grid-2">
-        {!isMobile && (() => {
+      {/* Top Row: All Active Countdowns Hero Banner + 5-Day Weather (desktop/wall only) */}
+      {!isMobile && (
+        <div className="grid-2">
+          {(() => {
           const allBannerCountdowns: {
             key: string;
             id?: number;
@@ -422,8 +423,9 @@ export const OverviewView: React.FC<Props> = ({
           ) : (
             <div style={{ color: 'var(--text-muted)', fontSize: 14 }}>Loading forecast...</div>
           )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Main 3-Column Overview */}
       <div className="grid-3">

@@ -500,74 +500,61 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        <div className="top-right">
-          {weather && (
-            <div
-              className="weather-pill"
-              role="button"
-              tabIndex={0}
-              onClick={() => setWeatherModalOpen(true)}
-              style={{ cursor: 'pointer' }}
-              title={`${weather.city} — Click for current weather & radar`}
-            >
-              <span style={{ fontSize: 18 }}>{weather.icon}</span>
-              <span>
-                {weather.temperature}°{weather.units === 'celsius' ? 'C' : 'F'}
-              </span>
-              {!isMobile && (
+        {!isMobile && (
+          <div className="top-right">
+            {weather && (
+              <div
+                className="weather-pill"
+                role="button"
+                tabIndex={0}
+                onClick={() => setWeatherModalOpen(true)}
+                style={{ cursor: 'pointer' }}
+                title={`${weather.city} — Click for current weather & radar`}
+              >
+                <span style={{ fontSize: 18 }}>{weather.icon}</span>
+                <span>
+                  {weather.temperature}°{weather.units === 'celsius' ? 'C' : 'F'}
+                </span>
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                   H:{weather.high}° L:{weather.low}°
                 </span>
-              )}
-            </div>
-          )}
+              </div>
+            )}
 
-          {isMobile ? (
             <button
               className="icon-btn"
-              onClick={() => setTab(tab === 'settings' ? 'overview' : 'settings')}
-              title="Settings"
-              style={{ padding: '0 10px' }}
+              style={{ background: 'linear-gradient(135deg, #f3be52 0%, #f7cf78 100%)', color: '#252b4a', borderColor: '#eab340' }}
+              onClick={() => setVoiceOpen(true)}
+              title={settings.assistant_name ? `Talk to ${settings.assistant_name}` : 'Talk to Family Hub & Google Gemini'}
             >
-              <SettingsIcon size={18} />
+              <Mic size={18} />
+              <span>{settings.assistant_name?.trim() ? `Ask ${settings.assistant_name.trim()}` : 'Ask Gemini'}</span>
             </button>
-          ) : (
-            <>
-              <button
-                className="icon-btn"
-                style={{ background: 'linear-gradient(135deg, #f3be52 0%, #f7cf78 100%)', color: '#252b4a', borderColor: '#eab340' }}
-                onClick={() => setVoiceOpen(true)}
-                title={settings.assistant_name ? `Talk to ${settings.assistant_name}` : 'Talk to Family Hub & Google Gemini'}
-              >
-                <Mic size={18} />
-                <span>{settings.assistant_name?.trim() ? `Ask ${settings.assistant_name.trim()}` : 'Ask Gemini'}</span>
-              </button>
 
-              <button className="icon-btn" onClick={() => setOverlayMode('newspaper')} title="Launch Family Newspaper Screensaver">
-                <Newspaper size={18} />
-                <span>Gazette</span>
-              </button>
+            <button className="icon-btn" onClick={() => setOverlayMode('newspaper')} title="Launch Family Newspaper Screensaver">
+              <Newspaper size={18} />
+              <span>Gazette</span>
+            </button>
 
-              <button
-                className="icon-btn"
-                onClick={() => setOverlayMode('sleep')}
-                title="Night Sleep Clock"
-                style={{ padding: '0 12px' }}
-              >
-                <Moon size={18} />
-              </button>
+            <button
+              className="icon-btn"
+              onClick={() => setOverlayMode('sleep')}
+              title="Night Sleep Clock"
+              style={{ padding: '0 12px' }}
+            >
+              <Moon size={18} />
+            </button>
 
-              <div className="clock-pill">
-                <div className="clock-time">
-                  {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-                </div>
-                <div className="clock-date">
-                  {now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
-                </div>
+            <div className="clock-pill">
+              <div className="clock-time">
+                {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
               </div>
-            </>
-          )}
-        </div>
+              <div className="clock-date">
+                {now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Content */}
