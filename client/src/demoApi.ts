@@ -1124,6 +1124,16 @@ export async function handleDemoRequest<T>(method: string, path: string, body?: 
   }
 
   // Voice / Gemini Assistant Demo
+  if (cleanPath === '/api/assistant/memories') {
+    if (m === 'POST') return { ok: true, id: s.nextId++, fact: String(b.fact || '') } as T;
+    return {
+      assistantName: s.settings.assistant_name || '',
+      memories: [{ id: 1, fact: 'Mom loves Hy-Vee Honeycrisp apples and British tea!', created_at: new Date().toISOString() }],
+    } as T;
+  }
+  if (cleanPath.startsWith('/api/assistant/memories/') && m === 'DELETE') {
+    return { ok: true } as T;
+  }
   if (cleanPath === '/api/assistant/ask') {
     const prompt = String(b.message || '').trim();
     return {

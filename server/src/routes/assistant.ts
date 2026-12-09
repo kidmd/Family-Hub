@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { google } from 'googleapis';
-import { getSetting, setSetting } from '../db/database.js';
-import { processAssistantAudio, processAssistantMessage } from '../services/geminiAssistant.js';
+import { db, getSetting, setSetting } from '../db/database.js';
+import { clearConversationHistory, processAssistantAudio, processAssistantMessage } from '../services/geminiAssistant.js';
 import { addSseClient, broadcastHubEvent } from '../services/hubEvents.js';
 import { getMonthlyUsageSummary, recordTtsUsage } from '../services/usageTracker.js';
 
@@ -19,8 +19,37 @@ assistantRouter.get('/hub-events', (req, res) => {
 assistantRouter.get('/assistant/status', (_req, res) => {
   res.json({
     geminiConfigured: Boolean(getSetting('gemini_api_key', '').trim()),
-    model: getSetting('gemini_model', 'gemini-3.5-flash'),
+    model: getSetting('gemini_model', 'gemini-flash-lite-latest'),
+    assistantName: getSetting('assistant_name', '').trim(),
   });
+});
+
+assistantRouter.get('/assistant/memories', (_req, res) => {
+  const memories = db
+    .prepare('SELECT id, fact, created_at FROM assistant_memories ORDER BY id DESC')
+    .all() as { id: number; fact: string; created_at: string }[];
+  res.json({
+    assistantName: getSetting('assistant_name', '').trim(),
+    memories,
+  });
+});
+
+assistantRouter.post('/assistant/memories', (req, res) => {
+  const fact = String(req.body?.fact || '').trim();
+  if (!fact) return res.status(400).json({ error: 'Fact is required' });
+  const info = db.prepare('INSERT INTO assistant_memories (fact) VALUES (?)').run(fact);
+  res.json({ ok: true, id: Number(info.lastInsertRowid), fact });
+});
+
+assistantRouter.delete('/assistant/memories/:id', (req, res) => {
+  const id = Number(req.params.id);
+  db.prepare('DELETE FROM assistant_memories WHERE id = ?').run(id);
+  res.json({ ok: true });
+});
+
+assistantRouter.post('/assistant/clear-history', (_req, res) => {
+  clearConversationHistory();
+  res.json({ ok: true });
 });
 
 assistantRouter.post('/assistant/ask', async (req, res) => {

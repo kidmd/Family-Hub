@@ -495,10 +495,10 @@ export const App: React.FC = () => {
             className="icon-btn"
             style={{ background: 'linear-gradient(135deg, #f3be52 0%, #f7cf78 100%)', color: '#252b4a', borderColor: '#eab340' }}
             onClick={() => setVoiceOpen(true)}
-            title="Talk to Family Hub & Google Gemini"
+            title={settings.assistant_name ? `Talk to ${settings.assistant_name}` : 'Talk to Family Hub & Google Gemini'}
           >
             <Mic size={18} />
-            <span>Ask Gemini</span>
+            <span>{settings.assistant_name?.trim() ? `Ask ${settings.assistant_name.trim()}` : 'Ask Gemini'}</span>
           </button>
 
           <button className="icon-btn" onClick={() => setOverlayMode('newspaper')} title="Launch Family Newspaper Screensaver">
@@ -671,6 +671,7 @@ export const App: React.FC = () => {
         onClose={() => setVoiceOpen(false)}
         onActionCompleted={refreshAll}
         geminiConfigured={Boolean(settings.gemini_api_key)}
+        assistantName={settings.assistant_name || ''}
       />
 
       {/* Current Weather & Radar Modal */}

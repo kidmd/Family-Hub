@@ -21,6 +21,7 @@ interface Props {
   onClose: () => void;
   onActionCompleted: () => void;
   geminiConfigured: boolean;
+  assistantName?: string;
 }
 
 interface SpeechRecognitionResultLike {
@@ -60,7 +61,9 @@ export const VoiceAssistantModal: React.FC<Props> = ({
   onClose,
   onActionCompleted,
   geminiConfigured,
+  assistantName = '',
 }) => {
+  const displayName = assistantName.trim();
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -71,7 +74,9 @@ export const VoiceAssistantModal: React.FC<Props> = ({
     {
       id: 1,
       role: 'assistant',
-      text: 'Hi! Tap the mic or type in plain English — I can add items to Hy-Vee, Target, Menards, or Amazon, schedule calendar events, add to-dos, or answer questions!',
+      text: displayName
+        ? `Hello! I’m ${displayName}. Tap the mic or type in plain English — I can add items to Hy-Vee, Target, Menards, or Amazon, schedule events, remember family facts, or answer questions!`
+        : 'Hi! Tap the mic or type in plain English — I can add items to Hy-Vee, Target, Menards, or Amazon, schedule calendar events, remember family facts, or answer questions!',
     },
   ]);
 
@@ -278,7 +283,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
             <Sparkles size={22} className="gold-sparkle" />
             <div>
               <h3 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 22 }}>
-                Family Voice & Gemini Assistant
+                {displayName ? `Ask ${displayName}` : 'Family Voice & Gemini Assistant'}
               </h3>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                 {geminiConfigured ? '✨ Powered by Google Gemini' : '⚡ Quick Local Mode (add Gemini API key in Settings for full AI)'}

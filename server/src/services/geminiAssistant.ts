@@ -1,6 +1,30 @@
-import { db, getSetting } from '../db/database.js';
+import { db, getSetting, setSetting } from '../db/database.js';
 import { getGoogleStatus, pushCreateEventToGoogle } from './googleCalendar.js';
 import { recordGeminiUsage } from './usageTracker.js';
+
+// Rolling short-term conversation buffer (last 8 messages within 15 minutes) for natural follow-up questions
+const CONVERSATION_TTL_MS = 15 * 60 * 1000;
+const MAX_HISTORY_TURNS = 8;
+let recentTurns: { role: 'user' | 'model'; text: string; ts: number }[] = [];
+
+function getRecentHistoryContents(): Record<string, unknown>[] {
+  const cutoff = Date.now() - CONVERSATION_TTL_MS;
+  recentTurns = recentTurns.filter((t) => t.ts >= cutoff).slice(-MAX_HISTORY_TURNS);
+  return recentTurns.map((t) => ({ role: t.role, parts: [{ text: t.text }] }));
+}
+
+function recordConversationTurn(userText: string, modelReply: string) {
+  const now = Date.now();
+  const cleanUser = userText.trim();
+  const cleanReply = modelReply.trim();
+  if (cleanUser) recentTurns.push({ role: 'user', text: cleanUser.slice(0, 600), ts: now });
+  if (cleanReply) recentTurns.push({ role: 'model', text: cleanReply.slice(0, 800), ts: now });
+  recentTurns = recentTurns.slice(-MAX_HISTORY_TURNS);
+}
+
+export function clearConversationHistory() {
+  recentTurns = [];
+}
 
 export interface AssistantActionResult {
   type: string;
@@ -349,6 +373,46 @@ async function executeToolCall(
     };
   }
 
+  if (name === 'remember_fact') {
+    const fact = String(args.fact || '').trim();
+    if (!fact) return { toolOutput: { ok: false, error: 'Fact is empty' } };
+    const existing = db
+      .prepare('SELECT id FROM assistant_memories WHERE lower(trim(fact)) = lower(trim(?))')
+      .get(fact) as { id: number } | undefined;
+    if (!existing) {
+      db.prepare('INSERT INTO assistant_memories (fact) VALUES (?)').run(fact);
+    }
+    return {
+      action: { type: 'remember_fact', summary: `Remembered: ${fact}` },
+      toolOutput: { ok: true, fact },
+    };
+  }
+
+  if (name === 'forget_fact') {
+    const query = String(args.query || '').trim();
+    if (!query) return { toolOutput: { ok: false, error: 'Query is empty' } };
+    const info = db
+      .prepare('DELETE FROM assistant_memories WHERE lower(fact) LIKE ?')
+      .run(`%${query.toLowerCase()}%`);
+    return {
+      action: {
+        type: 'forget_fact',
+        summary: info.changes > 0 ? `Forgot ${info.changes} saved memory item(s)` : 'No matching memory found',
+      },
+      toolOutput: { ok: true, deleted: Number(info.changes) },
+    };
+  }
+
+  if (name === 'set_assistant_name') {
+    const newName = String(args.name || '').trim().slice(0, 40);
+    if (!newName) return { toolOutput: { ok: false, error: 'Name is empty' } };
+    setSetting('assistant_name', newName);
+    return {
+      action: { type: 'set_assistant_name', summary: `Assistant name set to ${newName}` },
+      toolOutput: { ok: true, assistantName: newName },
+    };
+  }
+
   return { toolOutput: { error: `Unknown action: ${name}` } };
 }
 
@@ -356,6 +420,7 @@ function buildHubContext(): string {
   const today = getTodayIso();
   const nowStr = new Date().toLocaleString();
   const hubName = getSetting('hub_name', 'Our Family Hub');
+  const assistantName = getSetting('assistant_name', '').trim();
   const members = db.prepare('SELECT name FROM family_members').all() as { name: string }[];
   const stores = db.prepare('SELECT name FROM custom_lists ORDER BY sort_order ASC').all() as { name: string }[];
   const todayEvents = db
@@ -367,16 +432,23 @@ function buildHubContext(): string {
   const activeTrip = db.prepare('SELECT name, resort, start_date FROM disney_trips WHERE is_active = 1 LIMIT 1').get() as
     | { name: string; resort: string; start_date: string }
     | undefined;
+  const memories = db
+    .prepare('SELECT fact FROM assistant_memories ORDER BY id DESC LIMIT 40')
+    .all() as { fact: string }[];
 
   return [
     `Hub Name: ${hubName}`,
+    ...(assistantName ? [`Your Name: ${assistantName}`] : []),
     `Current Local Date/Time: ${nowStr} (ISO date: ${today})`,
     `Family Members: ${members.map((m) => m.name).join(', ') || 'None added yet'}`,
     `Shopping Stores: ${stores.map((s) => s.name).join(', ')}`,
     `Today's Events: ${todayEvents.length ? todayEvents.map((e) => e.title).join('; ') : 'None'}`,
     `Tonight's Dinner: ${tonightMeal ? tonightMeal.meal_name : 'Not planned yet'}`,
     `Next Disney Trip: ${activeTrip ? `${activeTrip.name} (${activeTrip.resort}) starting ${activeTrip.start_date}` : 'Not set yet'}`,
-    `Favorite Sports Teams: Nebraska Cornhuskers Football, Nebraska Cornhuskers Volleyball, Notre Dame Fighting Irish Football, Benedictine College Football, Los Angeles Kings, Anaheim Ducks, Iowa Wild, Buffalo Bills, Buffalo Sabres, Los Angeles Dodgers`,
+    `Favorite Sports Teams: Nebraska Cornhuskers Football, Nebraska Cornhuskers Volleyball, Notre Dame Fighting Irish Football, Benedictine College Football, Los Angeles Kings, Anaheim Ducks, Iowa Wild, Buffalo Bills, Buffalo Sabres, Los Angeles Dodgers, Reinsvold Hockey League (Bubble Hockey)`,
+    ...(memories.length > 0
+      ? [`Saved Family Memories:\n${memories.map((m) => `- ${m.fact}`).join('\n')}`]
+      : []),
   ].join('\n');
 }
 
@@ -468,6 +540,41 @@ const GEMINI_TOOLS = [
             notes: { type: 'STRING' },
           },
           required: ['date', 'meal_name'],
+        },
+      },
+      {
+        name: 'remember_fact',
+        description:
+          'Save a long-term family fact, preference, or detail to permanent memory when the user says "remember that..." or shares something to recall in future conversations.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            fact: { type: 'STRING', description: 'Concise, clear statement of the fact to remember.' },
+          },
+          required: ['fact'],
+        },
+      },
+      {
+        name: 'forget_fact',
+        description: 'Delete a previously saved family memory matching a keyword when the user asks to forget it.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: { type: 'STRING', description: 'Keyword or phrase to match against saved memories.' },
+          },
+          required: ['query'],
+        },
+      },
+      {
+        name: 'set_assistant_name',
+        description:
+          'Set or update the assistant’s own name when the user tells the assistant its name (e.g. "Your name is Clara" or "Call yourself Pippa").',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            name: { type: 'STRING', description: 'The new name for the assistant.' },
+          },
+          required: ['name'],
         },
       },
       {
@@ -755,9 +862,13 @@ async function runGeminiConversation(
   apiKey: string,
   model: string,
   systemInstruction: string,
-  userParts: Record<string, unknown>[]
+  userParts: Record<string, unknown>[],
+  historyUserLabel?: string
 ): Promise<AssistantResponse> {
-  const contents: Record<string, unknown>[] = [{ role: 'user', parts: userParts }];
+  const contents: Record<string, unknown>[] = [
+    ...getRecentHistoryContents(),
+    { role: 'user', parts: userParts },
+  ];
   const actions: AssistantActionResult[] = [];
   let activeModel = model;
 
@@ -776,10 +887,12 @@ async function runGeminiConversation(
     const texts = parts.filter((p) => p.text).map((p) => p.text!);
 
     if (functionCalls.length === 0) {
+      const replyText =
+        texts.join(' ').trim() ||
+        (actions.length > 0 ? `All set! ${actions.map((a) => a.summary).join('. ')}.` : 'Sorry, I could not find an answer to that.');
+      if (historyUserLabel) recordConversationTurn(historyUserLabel, replyText);
       return {
-        reply:
-          texts.join(' ').trim() ||
-          (actions.length > 0 ? `All set! ${actions.map((a) => a.summary).join('. ')}.` : 'Sorry, I could not find an answer to that.'),
+        reply: replyText,
         actions,
         usedGemini: true,
       };
@@ -846,7 +959,9 @@ async function runGeminiConversation(
 function isLikelyInfoQuestion(prompt: string): boolean {
   const lower = prompt.trim().toLowerCase();
   const hasActionVerb =
-    /\b(add|put|buy|need|get|remind|timer|alarm|schedule|book|plan|pin|note|create|set|make)\b/.test(lower);
+    /\b(add|put|buy|need|get|remind|timer|alarm|schedule|book|plan|pin|note|create|set|make|remember|forget|call yourself|your name is|rename)\b/.test(
+      lower
+    );
   if (hasActionVerb) return false;
   return (
     lower.endsWith('?') ||
@@ -854,6 +969,14 @@ function isLikelyInfoQuestion(prompt: string): boolean {
       lower
     )
   );
+}
+
+function buildPersonaHeader(): string {
+  const hubName = getSetting('hub_name', 'Our Family Hub');
+  const assistantName = getSetting('assistant_name', '').trim();
+  return assistantName
+    ? `Your name is "${assistantName}". You are the warm, welcoming, gracious voice assistant inside "${hubName}". Always know and use your name ("${assistantName}") naturally when asked or greeted.`
+    : `You are the warm, welcoming, gracious voice assistant inside "${hubName}".`;
 }
 
 export async function processAssistantMessage(prompt: string): Promise<AssistantResponse> {
@@ -864,17 +987,17 @@ export async function processAssistantMessage(prompt: string): Promise<Assistant
     return localFallback(prompt);
   }
 
-  const systemInstruction = `You are the warm, welcoming, gracious voice assistant inside "${getSetting('hub_name', 'Our Family Hub')}".
+  const systemInstruction = `${buildPersonaHeader()}
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-3 short sentences).
 When the user asks about live sports, rankings, scores, current news, recent events, or anything needing up-to-date internet info, ALWAYS call the web_search tool first! Never say you don't have internet access.
-When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, or pin a note, ALWAYS call the matching tool function immediately.
+When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, pin a note, remember/forget a family fact, or set your name, ALWAYS call the matching tool function immediately.
 Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Amazon, or another store.
-Use the live family context below to answer questions about today's schedule, dinner, or Disney trips accurately.
+Use the live family context and saved memories below (plus any recent conversation history) to answer follow-up questions accurately.
 
 LIVE FAMILY CONTEXT:
 ${buildHubContext()}`;
 
-  // Fast single-pass path for informational questions (uses live Google Search grounding + family context in 1 round-trip)
+  // Fast single-pass path for informational questions (uses live Google Search grounding + family context + recent history in 1 round-trip)
   if (isLikelyInfoQuestion(prompt)) {
     const fastModel = model.includes('lite') ? model : 'gemini-flash-lite-latest';
     try {
@@ -885,16 +1008,16 @@ ${buildHubContext()}`;
           system_instruction: {
             parts: [
               {
-                text: `You are the warm, welcoming, gracious voice assistant inside "${getSetting('hub_name', 'Our Family Hub')}".
+                text: `${buildPersonaHeader()}
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-3 short sentences).
-Use live Google Search when needed for sports standings, scores, news, weather, or current facts, and use the live family context below for schedule, dinner, or Disney trip questions.
+Use live Google Search when needed for sports standings, scores, news, weather, or current facts, and use the live family context, saved memories, and recent conversation history below for family or follow-up questions.
 
 LIVE FAMILY CONTEXT:
 ${buildHubContext()}`,
               },
             ],
           },
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          contents: [...getRecentHistoryContents(), { role: 'user', parts: [{ text: prompt }] }],
           tools: [{ google_search: {} }],
         },
         7000
@@ -905,6 +1028,7 @@ ${buildHubContext()}`,
         .join(' ')
         .trim();
       if (reply) {
+        recordConversationTurn(prompt, reply);
         return { reply, actions: [], usedGemini: true };
       }
     } catch {
@@ -913,7 +1037,7 @@ ${buildHubContext()}`,
   }
 
   try {
-    return await runGeminiConversation(apiKey, model, systemInstruction, [{ text: prompt }]);
+    return await runGeminiConversation(apiKey, model, systemInstruction, [{ text: prompt }], prompt);
   } catch (err) {
     const fallback = await localFallback(prompt);
     if (fallback.actions.length > 0) {
@@ -939,21 +1063,27 @@ export async function processAssistantAudio(
     };
   }
 
-  const systemInstruction = `You are the warm, welcoming, gracious voice assistant inside "${getSetting('hub_name', 'Our Family Hub')}".
+  const systemInstruction = `${buildPersonaHeader()}
 Listen carefully to the user's spoken audio.
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-2 short sentences).
 When the user asks about live sports, rankings, scores, current news, or up-to-date info, ALWAYS call the web_search tool first!
-When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, or pin a note, ALWAYS call the matching tool function immediately.
+When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, pin a note, remember/forget a fact, or set your name, ALWAYS call the matching tool function immediately.
 Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Amazon, or another store.
-Use the live family context below to answer questions accurately.
+Use the live family context and saved memories below to answer questions accurately.
 
 LIVE FAMILY CONTEXT:
 ${buildHubContext()}`;
 
-  return runGeminiConversation(apiKey, model, systemInstruction, [
-    { inline_data: { mime_type: mimeType, data: audioBase64 } },
-    {
-      text: 'Listen to this spoken family request, execute any needed tools (web_search, shopping list, calendar, to-dos, meals, bulletin), and respond concisely.',
-    },
-  ]);
+  return runGeminiConversation(
+    apiKey,
+    model,
+    systemInstruction,
+    [
+      { inline_data: { mime_type: mimeType, data: audioBase64 } },
+      {
+        text: 'Listen to this spoken family request, execute any needed tools (web_search, shopping list, calendar, to-dos, meals, bulletin, remember_fact, set_assistant_name), and respond concisely.',
+      },
+    ],
+    '[Voice audio request]'
+  );
 }

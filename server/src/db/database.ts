@@ -255,6 +255,12 @@ export function initDatabase() {
       tts_standard_chars INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS assistant_memories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      fact TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   try {
@@ -316,6 +322,7 @@ function seedDefaults() {
     google_last_sync: '',
     gemini_api_key: '',
     gemini_model: 'gemini-flash-lite-latest',
+    assistant_name: '',
     disney_sheet_url: '',
     theme_mode: 'storybook',
   };

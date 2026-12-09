@@ -91,6 +91,19 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
     estimatedTotalUsd: number;
   } | null>(null);
 
+  // Saved Assistant Memories
+  const [memories, setMemories] = useState<{ id: number; fact: string; created_at: string }[]>([]);
+  const [newMemoryFact, setNewMemoryFact] = useState('');
+
+  const loadMemories = () => {
+    api
+      .get<{ assistantName: string; memories: { id: number; fact: string; created_at: string }[] }>(
+        '/api/assistant/memories'
+      )
+      .then((res) => setMemories(res.memories || []))
+      .catch(() => {});
+  };
+
   const loadUsageSummary = () => {
     api.get<typeof usageSummary>('/api/assistant/usage').then(setUsageSummary).catch(() => {});
   };
@@ -130,6 +143,7 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
     api.get<GoogleStatus>('/api/google/status').then(setGoogleStatus).catch(() => {});
     api.get<PhotoStatus>('/api/photos').then(setPhotoStatus).catch(() => {});
     loadUsageSummary();
+    loadMemories();
     const port = window.location.port || '3000';
     api.get<{ url: string; qrDataUrl: string }>(`/api/companion-qr?port=${port}`).then(setQrInfo).catch(() => {});
   }, []);
@@ -447,10 +461,96 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             <option value="gemini-flash-latest">gemini-flash-latest</option>
           </select>
         </div>
-        <div>
+
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <label style={{ fontSize: 13, fontWeight: 700, minWidth: 120 }}>Assistant Name</label>
+          <input
+            className="input"
+            style={{ flex: 1, minWidth: 200 }}
+            placeholder="e.g. Clara, Pippa, Penny, Beatrice (optional — updates Ask button too)"
+            value={form.assistant_name || ''}
+            onChange={(e) => setForm({ ...form, assistant_name: e.target.value })}
+          />
           <button className="btn btn-gold" onClick={() => saveSettings()}>
             Save Gemini Settings
           </button>
+        </div>
+
+        {/* Saved Family Memories (Long-Term Memory) */}
+        <div
+          className="stack"
+          style={{
+            gap: 8,
+            paddingTop: 12,
+            borderTop: '1px solid var(--border)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>
+              🧠 Saved Family Memories ({memories.length})
+            </span>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              Say “Remember that…” by voice, or add facts below (stored privately on this Hub only)
+            </span>
+          </div>
+
+          <form
+            className="row"
+            style={{ gap: 8 }}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newMemoryFact.trim()) return;
+              await api.post('/api/assistant/memories', { fact: newMemoryFact.trim() });
+              setNewMemoryFact('');
+              loadMemories();
+            }}
+          >
+            <input
+              className="input"
+              style={{ flex: 1 }}
+              placeholder="e.g. Mom prefers oat milk · Our dog's vet is Dr. Smith..."
+              value={newMemoryFact}
+              onChange={(e) => setNewMemoryFact(e.target.value)}
+            />
+            <button type="submit" className="btn btn-sm btn-gold">
+              <Plus size={14} /> Add Memory
+            </button>
+          </form>
+
+          {memories.length > 0 && (
+            <div className="stack" style={{ gap: 6 }}>
+              {memories.map((m) => (
+                <div
+                  key={m.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: '7px 10px',
+                    borderRadius: 10,
+                    background: 'var(--surface-soft)',
+                    border: '1px solid var(--border)',
+                    fontSize: 13,
+                  }}
+                >
+                  <span>• {m.fact}</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ padding: '4px 8px', color: 'var(--danger)' }}
+                    onClick={async () => {
+                      await api.del(`/api/assistant/memories/${m.id}`);
+                      loadMemories();
+                    }}
+                    title="Forget this memory"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div
