@@ -368,4 +368,5 @@ export type NavTab =
   | 'disney'
   | 'draw'
   | 'puzzles'
+  | 'sonos'
   | 'settings';

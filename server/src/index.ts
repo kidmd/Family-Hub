@@ -9,6 +9,7 @@ import { familyRouter } from './routes/family.js';
 import { disneyRouter } from './routes/disney.js';
 import { assistantRouter } from './routes/assistant.js';
 import { puzzlesRouter } from './routes/puzzles.js';
+import { sonosRouter } from './routes/sonos.js';
 import { getGoogleStatus, syncGoogleEvents } from './services/googleCalendar.js';
 import { getLocalIpAddresses } from './services/network.js';
 import { runOnThisDayScan } from './services/photos.js';
@@ -33,6 +34,7 @@ app.use('/api', familyRouter);
 app.use('/api', disneyRouter);
 app.use('/api', assistantRouter);
 app.use('/api', puzzlesRouter);
+app.use('/api', sonosRouter);
 
 // Production static frontend serving (used on Raspberry Pi & `npm start`)
 const clientDist = path.resolve(process.cwd(), 'dist/client');

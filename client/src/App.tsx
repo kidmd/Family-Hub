@@ -8,6 +8,7 @@ import {
   Image,
   Mic,
   Moon,
+  Music,
   Newspaper,
   Palette,
   Puzzle,
@@ -49,6 +50,7 @@ import { ShoppingView } from './modules/ShoppingView';
 import { DisneyView } from './modules/DisneyView';
 import { DrawingPadView } from './modules/DrawingPadView';
 import { PuzzlesView } from './modules/PuzzlesView';
+import { SonosView } from './modules/SonosView';
 import { SettingsView } from './modules/SettingsView';
 import { ScreensaverOverlay } from './components/ScreensaverOverlay';
 import { VoiceAssistantModal } from './components/VoiceAssistantModal';
@@ -414,6 +416,7 @@ export const App: React.FC = () => {
     { id: 'disney', label: 'Disney', icon: <Castle size={22} /> },
     { id: 'draw', label: 'Draw', icon: <Palette size={22} /> },
     { id: 'puzzles', label: 'Puzzles', icon: <Puzzle size={22} /> },
+    { id: 'sonos', label: 'Sonos', icon: <Music size={22} /> },
   ];
 
   const mobileNavItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
@@ -625,6 +628,7 @@ export const App: React.FC = () => {
         {tab === 'puzzles' && (
           <PuzzlesView members={members} initialGame={puzzleInitialGame} onSolved={refreshPuzzles} />
         )}
+        {tab === 'sonos' && <SonosView />}
         {tab === 'settings' && (
           <SettingsView
             settings={settings}
