@@ -107,10 +107,10 @@ export async function generateMorningBrief(): Promise<MorningBriefResult> {
     }
   }
 
-  // Also check recent Reinsvold Hockey League game from last 24h
+  // Also check recent Reinsvold Hockey League game from today
   const recentBubble = db
     .prepare(
-      `SELECT home_team, away_team, home_score, away_score, status, played_at
+      `SELECT home_team, away_team, home_score, away_score, status, updated_at
        FROM bubble_hockey_games
        ORDER BY id DESC LIMIT 1`
     )
@@ -121,10 +121,10 @@ export async function generateMorningBrief(): Promise<MorningBriefResult> {
         home_score: number;
         away_score: number;
         status: string;
-        played_at: string;
+        updated_at: string;
       }
     | undefined;
-  if (recentBubble && recentBubble.played_at?.slice(0, 10) === today) {
+  if (recentBubble && recentBubble.updated_at?.slice(0, 10) === today) {
     sportsHighlights.push(
       `Reinsvold Hockey League: ${recentBubble.away_team} ${recentBubble.away_score}, ${recentBubble.home_team} ${recentBubble.home_score}`
     );
