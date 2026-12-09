@@ -22,8 +22,8 @@ sonosRouter.get('/sonos/status', async (req, res) => {
 sonosRouter.post('/sonos/control', async (req, res) => {
   try {
     const ip = String(req.body?.ip || '').trim();
-    const action = String(req.body?.action || '').trim() as 'play' | 'pause' | 'next' | 'previous';
-    if (!ip || !['play', 'pause', 'next', 'previous'].includes(action)) {
+    const action = String(req.body?.action || '').trim() as 'play' | 'pause' | 'stop' | 'next' | 'previous';
+    if (!ip || !['play', 'pause', 'stop', 'next', 'previous'].includes(action)) {
       return res.status(400).json({ error: 'Valid ip and action are required' });
     }
     await controlTransport(ip, action);

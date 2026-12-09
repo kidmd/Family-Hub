@@ -247,7 +247,10 @@ async function getVolumeAndMute(ip: string): Promise<{ volume: number; muted: bo
   }
 }
 
-async function getPlaybackInfo(coordinatorIp: string): Promise<{
+async function getPlaybackInfo(
+  coordinatorIp: string,
+  favorites: SonosFavorite[] = []
+): Promise<{
   transportState: string;
   trackTitle: string;
   trackArtist: string;
@@ -255,7 +258,7 @@ async function getPlaybackInfo(coordinatorIp: string): Promise<{
   albumArtUrl: string;
 }> {
   try {
-    const [tXml, pXml] = await Promise.all([
+    const [tXml, pXml, mXml] = await Promise.all([
       soapCall(
         coordinatorIp,
         '/MediaRenderer/AVTransport/Control',
@@ -270,19 +273,58 @@ async function getPlaybackInfo(coordinatorIp: string): Promise<{
         'GetPositionInfo',
         '<InstanceID>0</InstanceID>'
       ),
+      soapCall(
+        coordinatorIp,
+        '/MediaRenderer/AVTransport/Control',
+        'urn:schemas-upnp-org:service:AVTransport:1',
+        'GetMediaInfo',
+        '<InstanceID>0</InstanceID>'
+      ).catch(() => ''),
     ]);
     const transportState = extractTag(tXml, 'CurrentTransportState') || 'STOPPED';
     const meta = extractTag(pXml, 'TrackMetaData');
-    const trackTitle = extractTag(meta, 'title') || '';
-    const trackArtist = extractTag(meta, 'creator') || '';
+    const mediaMeta = extractTag(mXml, 'CurrentURIMetaData');
+    const currentUri = extractTag(mXml, 'CurrentURI') || extractTag(pXml, 'TrackURI');
+
+    let trackTitle = extractTag(meta, 'title') || '';
+    const streamContent = extractTag(meta, 'streamContent') || '';
+    const mediaTitle = extractTag(mediaMeta, 'title') || '';
+    const matchedFav = currentUri ? favorites.find((f) => f.uri === currentUri) : undefined;
+
+    const looksLikeRawUrl =
+      !trackTitle ||
+      /^(https?:|x-|aac:|mp3:)/i.test(trackTitle) ||
+      /[?&=]{1}.*(stationId|collectionId|publisherId|aw_)/i.test(trackTitle);
+
+    if (looksLikeRawUrl) {
+      if (streamContent && !/^(https?:|x-)/i.test(streamContent)) {
+        trackTitle = streamContent;
+      } else if (mediaTitle) {
+        trackTitle = mediaTitle;
+      } else if (matchedFav?.title) {
+        trackTitle = matchedFav.title;
+      } else {
+        trackTitle = '';
+      }
+    }
+
+    let trackArtist = extractTag(meta, 'creator') || '';
+    if (!trackArtist && mediaTitle && mediaTitle !== trackTitle) {
+      trackArtist = mediaTitle;
+    } else if (!trackArtist && streamContent && streamContent !== trackTitle) {
+      trackArtist = streamContent;
+    }
+
     const trackAlbum = extractTag(meta, 'album') || '';
-    const rawArt = extractTag(meta, 'albumArtURI');
+    const rawArt = extractTag(meta, 'albumArtURI') || extractTag(mediaMeta, 'albumArtURI');
+    const albumArtUrl = resolveArtUrl(rawArt, coordinatorIp) || matchedFav?.albumArtUrl || '';
+
     return {
       transportState,
       trackTitle,
       trackArtist,
       trackAlbum,
-      albumArtUrl: resolveArtUrl(rawArt, coordinatorIp),
+      albumArtUrl,
     };
   } catch {
     return {
@@ -367,7 +409,7 @@ export async function getSonosStatus(forceRefresh = false): Promise<{
   const playbackByCoord = new Map<string, Awaited<ReturnType<typeof getPlaybackInfo>>>();
   await Promise.all(
     uniqueCoordIps.map(async (cIp) => {
-      playbackByCoord.set(cIp, await getPlaybackInfo(cIp));
+      playbackByCoord.set(cIp, await getPlaybackInfo(cIp, favorites));
     })
   );
 
@@ -402,7 +444,10 @@ export async function getSonosStatus(forceRefresh = false): Promise<{
   return { rooms, favorites };
 }
 
-export async function controlTransport(ip: string, action: 'play' | 'pause' | 'next' | 'previous'): Promise<void> {
+export async function controlTransport(
+  ip: string,
+  action: 'play' | 'pause' | 'stop' | 'next' | 'previous'
+): Promise<void> {
   const devices = await discoverSonosDevices();
   const topology = devices[0] ? await getGroupTopologyMap(devices[0].ip) : new Map();
   const dev = devices.find((d) => d.ip === ip);
@@ -413,6 +458,8 @@ export async function controlTransport(ip: string, action: 'play' | 'pause' | 'n
       ? 'Play'
       : action === 'pause'
       ? 'Pause'
+      : action === 'stop'
+      ? 'Stop'
       : action === 'next'
       ? 'Next'
       : 'Previous';

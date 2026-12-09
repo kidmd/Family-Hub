@@ -12,6 +12,7 @@ import {
   SkipBack,
   SkipForward,
   Speaker,
+  Square,
   Unlink,
   Volume2,
   VolumeX,
@@ -133,14 +134,18 @@ export function SonosView() {
     });
   }, [favorites, serviceFilter, searchQuery]);
 
-  const handleTransport = async (action: 'play' | 'pause' | 'next' | 'previous') => {
-    if (!activeRoom) return;
-    setBusyKey(`transport-${action}`);
+  const handleTransport = async (
+    action: 'play' | 'pause' | 'stop' | 'next' | 'previous',
+    targetIp?: string
+  ) => {
+    const ip = targetIp || activeRoom?.coordinatorIp;
+    if (!ip) return;
+    setBusyKey(`transport-${action}-${ip}`);
     try {
       const res = await fetch('/api/sonos/control', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ip: activeRoom.coordinatorIp, action }),
+        body: JSON.stringify({ ip, action }),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -419,27 +424,44 @@ export function SonosView() {
               <div className="card-header">
                 <h3 className="card-title">
                   <Radio size={18} style={{ color: 'var(--gold)' }} />
-                  {isPlaying ? 'Now Playing' : 'Ready to Play'}
+                  Now Playing
                 </h3>
-                {activeRoom && (
-                  <span className="badge">
-                    {activeGroupMembers.length > 1
-                      ? `${activeRoom.name} + ${activeGroupMembers.length - 1}`
-                      : activeRoom.name}
+                <div className="row" style={{ gap: 6 }}>
+                  <span
+                    className="badge"
+                    style={{
+                      background: isPlaying ? 'rgba(39, 103, 73, 0.14)' : 'var(--surface-alt)',
+                      color: isPlaying ? 'var(--success)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {isPlaying
+                      ? 'Playing'
+                      : activeRoom?.transportState === 'PAUSED_PLAYBACK'
+                      ? 'Paused'
+                      : 'Ready'}
                   </span>
-                )}
+                  {activeRoom && (
+                    <span className="badge">
+                      {activeGroupMembers.length > 1
+                        ? `${activeRoom.name} + ${activeGroupMembers.length - 1}`
+                        : activeRoom.name}
+                    </span>
+                  )}
+                </div>
               </div>
 
-              <div className="row" style={{ gap: 16, alignItems: 'center' }}>
+              <div className="row" style={{ gap: 18, alignItems: 'center' }}>
                 <div
                   style={{
-                    width: 88,
-                    height: 88,
-                    borderRadius: 16,
+                    width: 116,
+                    height: 116,
+                    borderRadius: 18,
                     overflow: 'hidden',
                     flexShrink: 0,
-                    background: 'var(--surface-alt)',
+                    background:
+                      'linear-gradient(135deg, var(--surface-alt) 0%, var(--gold-soft) 100%)',
                     border: '1.5px solid var(--border)',
+                    boxShadow: '0 8px 20px rgba(35, 31, 26, 0.12)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -452,7 +474,7 @@ export function SonosView() {
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
                   ) : (
-                    <Disc3 size={34} style={{ color: 'var(--text-muted)' }} />
+                    <Disc3 size={44} style={{ color: 'var(--gold)' }} />
                   )}
                 </div>
 
@@ -460,20 +482,24 @@ export function SonosView() {
                   <div
                     style={{
                       fontFamily: 'var(--font-display)',
-                      fontSize: 20,
-                      fontWeight: 700,
-                      whiteSpace: 'nowrap',
+                      fontSize: 22,
+                      fontWeight: 800,
+                      lineHeight: 1.25,
+                      color: 'var(--text)',
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
                       overflow: 'hidden',
-                      textOverflow: 'ellipsis',
                     }}
                   >
                     {activeRoom?.trackTitle || 'Nothing playing'}
                   </div>
                   <div
                     style={{
-                      fontSize: 14,
+                      fontSize: 15,
+                      fontWeight: 700,
                       color: 'var(--text-muted)',
-                      marginTop: 3,
+                      marginTop: 5,
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -486,8 +512,8 @@ export function SonosView() {
                       style={{
                         fontSize: 12,
                         color: 'var(--text-muted)',
-                        opacity: 0.8,
-                        marginTop: 2,
+                        opacity: 0.85,
+                        marginTop: 3,
                         whiteSpace: 'nowrap',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
@@ -504,8 +530,8 @@ export function SonosView() {
                 style={{
                   justifyContent: 'center',
                   gap: 14,
-                  marginTop: 18,
-                  paddingTop: 14,
+                  marginTop: 20,
+                  paddingTop: 16,
                   borderTop: '1.5px solid var(--border)',
                 }}
               >
@@ -530,6 +556,15 @@ export function SonosView() {
                   ) : (
                     <Play size={24} fill="currentColor" />
                   )}
+                </button>
+                <button
+                  className="btn btn-danger"
+                  onClick={() => handleTransport('stop')}
+                  disabled={busyKey !== null}
+                  title="Stop playback"
+                  style={{ width: 48, height: 48, padding: 0 }}
+                >
+                  <Square size={18} fill="currentColor" />
                 </button>
                 <button
                   className="btn"
@@ -606,17 +641,31 @@ export function SonosView() {
                           )}
                         </div>
 
-                        {activeRoom && room.ip !== activeRoom.coordinatorIp && (
-                          <button
-                            className="btn btn-sm"
-                            onClick={() => handleToggleGroupMember(room)}
-                            disabled={busyKey !== null}
-                            style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
-                          >
-                            {isInGroup ? <Unlink size={12} /> : <Link2 size={12} />}
-                            {isInGroup ? 'Ungroup' : 'Join'}
-                          </button>
-                        )}
+                        <div className="row" style={{ gap: 6 }}>
+                          {room.transportState === 'PLAYING' && (
+                            <button
+                              className="btn btn-sm btn-danger"
+                              onClick={() => handleTransport('stop', room.coordinatorIp)}
+                              disabled={busyKey !== null}
+                              title={`Stop ${room.name}`}
+                              style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
+                            >
+                              <Square size={11} fill="currentColor" />
+                              Stop
+                            </button>
+                          )}
+                          {activeRoom && room.ip !== activeRoom.coordinatorIp && (
+                            <button
+                              className="btn btn-sm"
+                              onClick={() => handleToggleGroupMember(room)}
+                              disabled={busyKey !== null}
+                              style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
+                            >
+                              {isInGroup ? <Unlink size={12} /> : <Link2 size={12} />}
+                              {isInGroup ? 'Ungroup' : 'Join'}
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <div className="row" style={{ gap: 10 }}>
