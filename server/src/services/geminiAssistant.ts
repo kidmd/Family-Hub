@@ -476,18 +476,18 @@ async function buildHubContext(): Promise<string> {
 
   const listItems = db
     .prepare(
-      `SELECT cl.name as list_name, li.text
+      `SELECT cl.name as list_name, li.name as item_name, li.quantity
        FROM list_items li
        JOIN custom_lists cl ON cl.id = li.list_id
-       WHERE li.completed = 0
+       WHERE li.checked = 0
        ORDER BY cl.sort_order ASC, li.id DESC
        LIMIT 60`
     )
-    .all() as { list_name: string; text: string }[];
+    .all() as { list_name: string; item_name: string; quantity: string }[];
   const itemsByList = new Map<string, string[]>();
   for (const row of listItems) {
     const arr = itemsByList.get(row.list_name) || [];
-    arr.push(row.text);
+    arr.push(row.quantity ? `${row.quantity} ${row.item_name}` : row.item_name);
     itemsByList.set(row.list_name, arr);
   }
 
