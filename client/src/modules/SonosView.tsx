@@ -43,7 +43,7 @@ interface SonosFavorite {
   serviceLabel: string;
 }
 
-type TargetMode = 'everywhere' | string; // 'everywhere' or room ip
+type TargetMode = 'everywhere' | string;
 
 export function SonosView() {
   const [rooms, setRooms] = useState<SonosRoom[]>([]);
@@ -75,8 +75,7 @@ export function SonosView() {
       setLocalVolumes((prev) => {
         const next = { ...prev };
         for (const r of data.rooms || []) {
-          if (next[r.ip] === undefined) next[r.ip] = r.volume;
-          else next[r.ip] = r.volume;
+          next[r.ip] = r.volume;
         }
         return next;
       });
@@ -96,7 +95,6 @@ export function SonosView() {
     return () => window.clearInterval(id);
   }, [fetchStatus]);
 
-  // Pick the active coordinator IP for transport & display
   const activeRoom = useMemo(() => {
     if (rooms.length === 0) return null;
     if (target !== 'everywhere') {
@@ -105,7 +103,6 @@ export function SonosView() {
         return rooms.find((r) => r.ip === selected.coordinatorIp) || selected;
       }
     }
-    // In 'everywhere' mode, prefer a currently playing coordinator, otherwise first room
     const playing = rooms.find((r) => r.transportState === 'PLAYING');
     if (playing) {
       return rooms.find((r) => r.ip === playing.coordinatorIp) || playing;
@@ -282,90 +279,118 @@ export function SonosView() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center h-96 gap-3 text-slate-400">
-        <RefreshCw className="animate-spin text-emerald-400" size={32} />
-        <p className="text-sm font-medium">Scanning network for Sonos speakers...</p>
+      <div className="card" style={{ textAlign: 'center', padding: '56px 24px' }}>
+        <RefreshCw size={30} style={{ color: 'var(--gold)', marginBottom: 10 }} />
+        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-muted)' }}>
+          Scanning network for Sonos speakers...
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-5 pb-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="stack" style={{ paddingBottom: 28 }}>
+      {/* Header Row */}
+      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2.5">
-            <span className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
-              <Music size={22} />
-            </span>
+          <h2
+            style={{
+              margin: 0,
+              fontFamily: 'var(--font-display)',
+              fontSize: 28,
+              fontWeight: 900,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <Music size={24} style={{ color: 'var(--gold)' }} />
             Sonos &amp; Spotify
-          </h1>
-          <p className="text-sm text-slate-400 mt-0.5">
+          </h2>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
             Control speakers and stream Spotify favorites anywhere in the house
-          </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="row" style={{ gap: 10 }}>
           {statusMsg && (
-            <div
-              className={`px-3 py-1.5 rounded-xl text-xs font-medium border ${
-                statusMsg.type === 'ok'
-                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                  : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
-              }`}
+            <span
+              className="badge"
+              style={{
+                background:
+                  statusMsg.type === 'ok'
+                    ? 'rgba(39, 103, 73, 0.14)'
+                    : 'rgba(197, 48, 48, 0.14)',
+                color: statusMsg.type === 'ok' ? 'var(--success)' : 'var(--danger)',
+                padding: '6px 12px',
+              }}
             >
               {statusMsg.text}
-            </div>
+            </span>
           )}
           <button
+            className="btn btn-sm"
             onClick={() => fetchStatus(true)}
             disabled={refreshing}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 text-sm font-medium border border-slate-700/60 transition cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
-            Refresh
+            <RefreshCw size={15} />
+            {refreshing ? 'Refreshing...' : 'Refresh'}
           </button>
         </div>
       </div>
 
-      {/* Target Room Selector Bar */}
+      {/* Play-To Target Bar */}
       {rooms.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 bg-slate-900/60 border border-slate-800/80 rounded-2xl p-2.5">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 px-2">
+        <div
+          className="card"
+          style={{
+            padding: '12px 16px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <span
+            style={{
+              fontSize: 12,
+              fontWeight: 800,
+              textTransform: 'uppercase',
+              letterSpacing: '0.08em',
+              color: 'var(--text-muted)',
+              marginRight: 4,
+            }}
+          >
             Play To:
           </span>
+
           <button
+            className={`pill ${target === 'everywhere' ? 'active' : ''}`}
             onClick={() => setTarget('everywhere')}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-semibold transition cursor-pointer ${
-              target === 'everywhere'
-                ? 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/20'
-                : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700/80'
-            }`}
           >
-            <Home size={16} />
+            <Home size={14} />
             Everywhere ({rooms.length})
           </button>
 
           {rooms.map((room) => {
-            const isSelected = target === room.ip;
             const roomPlaying = room.transportState === 'PLAYING';
             return (
               <button
                 key={room.ip}
+                className={`pill ${target === room.ip ? 'active' : ''}`}
                 onClick={() => setTarget(room.ip)}
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium transition cursor-pointer ${
-                  isSelected
-                    ? 'bg-sky-500 text-slate-950 font-semibold shadow-lg shadow-sky-500/20'
-                    : 'bg-slate-800/70 text-slate-200 hover:bg-slate-700/80'
-                }`}
               >
-                <Speaker size={15} />
+                <Speaker size={14} />
                 <span>{room.name}</span>
                 {roomPlaying && (
                   <span
-                    className={`w-2 h-2 rounded-full ${
-                      isSelected ? 'bg-slate-950 animate-pulse' : 'bg-emerald-400 animate-pulse'
-                    }`}
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: '#2f9e44',
+                      display: 'inline-block',
+                    }}
                     title="Playing"
                   />
                 )}
@@ -376,26 +401,28 @@ export function SonosView() {
       )}
 
       {rooms.length === 0 ? (
-        <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-8 text-center space-y-3">
-          <Speaker size={40} className="mx-auto text-slate-500" />
-          <h2 className="text-lg font-semibold text-white">No Sonos Speakers Found</h2>
-          <p className="text-sm text-slate-400 max-w-md mx-auto">
-            Make sure your Sonos speakers are powered on and connected to the same local network, then click Refresh.
+        <div className="card" style={{ textAlign: 'center', padding: '48px 24px' }}>
+          <Speaker size={36} style={{ color: 'var(--text-muted)', marginBottom: 8 }} />
+          <h3 style={{ margin: '0 0 6px', fontFamily: 'var(--font-display)' }}>
+            No Sonos Speakers Found
+          </h3>
+          <p style={{ margin: 0, fontSize: 14, color: 'var(--text-muted)' }}>
+            Make sure your Sonos speakers are powered on and on the same network, then click Refresh.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left Column: Now Playing + Room Volumes & Grouping */}
-          <div className="lg:col-span-5 space-y-5">
+        <div className="grid-2" style={{ alignItems: 'start' }}>
+          {/* Left Column: Now Playing + Rooms & Volume */}
+          <div className="stack">
             {/* Now Playing Card */}
-            <div className="bg-gradient-to-br from-slate-900/90 to-slate-900/60 border border-slate-800/90 rounded-2xl p-5 shadow-xl">
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-xs font-semibold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
-                  <Radio size={14} />
-                  {isPlaying ? 'Now Playing' : 'Ready'}
-                </span>
+            <div className="card">
+              <div className="card-header">
+                <h3 className="card-title">
+                  <Radio size={18} style={{ color: 'var(--gold)' }} />
+                  {isPlaying ? 'Now Playing' : 'Ready to Play'}
+                </h3>
                 {activeRoom && (
-                  <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700/60">
+                  <span className="badge">
                     {activeGroupMembers.length > 1
                       ? `${activeRoom.name} + ${activeGroupMembers.length - 1}`
                       : activeRoom.name}
@@ -403,85 +430,138 @@ export function SonosView() {
                 )}
               </div>
 
-              <div className="flex items-center gap-4">
-                <div className="w-24 h-24 rounded-2xl overflow-hidden bg-slate-800 flex-shrink-0 border border-slate-700/60 flex items-center justify-center shadow-md">
+              <div className="row" style={{ gap: 16, alignItems: 'center' }}>
+                <div
+                  style={{
+                    width: 88,
+                    height: 88,
+                    borderRadius: 16,
+                    overflow: 'hidden',
+                    flexShrink: 0,
+                    background: 'var(--surface-alt)',
+                    border: '1.5px solid var(--border)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
                   {activeRoom?.albumArtUrl ? (
                     <img
                       src={activeRoom.albumArtUrl}
                       alt={activeRoom.trackTitle || 'Album art'}
-                      className="w-full h-full object-cover"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
                   ) : (
-                    <Disc3
-                      size={40}
-                      className={`text-slate-500 ${isPlaying ? 'animate-spin' : ''}`}
-                      style={isPlaying ? { animationDuration: '6s' } : undefined}
-                    />
+                    <Disc3 size={34} style={{ color: 'var(--text-muted)' }} />
                   )}
                 </div>
 
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-lg font-bold text-white truncate">
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div
+                    style={{
+                      fontFamily: 'var(--font-display)',
+                      fontSize: 20,
+                      fontWeight: 700,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
                     {activeRoom?.trackTitle || 'Nothing playing'}
-                  </h2>
-                  <p className="text-sm text-slate-300 truncate mt-0.5">
-                    {activeRoom?.trackArtist || 'Pick a playlist or station on the right'}
-                  </p>
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 14,
+                      color: 'var(--text-muted)',
+                      marginTop: 3,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {activeRoom?.trackArtist || 'Pick a Spotify playlist or favorite on the right'}
+                  </div>
                   {activeRoom?.trackAlbum && (
-                    <p className="text-xs text-slate-500 truncate mt-0.5">
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--text-muted)',
+                        opacity: 0.8,
+                        marginTop: 2,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
                       {activeRoom.trackAlbum}
-                    </p>
+                    </div>
                   )}
                 </div>
               </div>
 
-              {/* Transport Controls */}
-              <div className="flex items-center justify-center gap-4 mt-5 pt-4 border-t border-slate-800/80">
+              <div
+                className="row"
+                style={{
+                  justifyContent: 'center',
+                  gap: 14,
+                  marginTop: 18,
+                  paddingTop: 14,
+                  borderTop: '1.5px solid var(--border)',
+                }}
+              >
                 <button
+                  className="btn"
                   onClick={() => handleTransport('previous')}
                   disabled={busyKey !== null}
-                  className="p-3 rounded-full bg-slate-800/90 hover:bg-slate-700 text-slate-200 transition cursor-pointer disabled:opacity-50"
                   title="Previous track"
+                  style={{ width: 48, height: 48, padding: 0 }}
                 >
-                  <SkipBack size={20} />
+                  <SkipBack size={19} />
                 </button>
                 <button
+                  className="btn btn-gold"
                   onClick={() => handleTransport(isPlaying ? 'pause' : 'play')}
                   disabled={busyKey !== null}
-                  className="p-4 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/25 transition cursor-pointer disabled:opacity-50"
                   title={isPlaying ? 'Pause' : 'Play'}
+                  style={{ width: 58, height: 58, padding: 0 }}
                 >
-                  {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
+                  {isPlaying ? (
+                    <Pause size={24} fill="currentColor" />
+                  ) : (
+                    <Play size={24} fill="currentColor" />
+                  )}
                 </button>
                 <button
+                  className="btn"
                   onClick={() => handleTransport('next')}
                   disabled={busyKey !== null}
-                  className="p-3 rounded-full bg-slate-800/90 hover:bg-slate-700 text-slate-200 transition cursor-pointer disabled:opacity-50"
                   title="Next track"
+                  style={{ width: 48, height: 48, padding: 0 }}
                 >
-                  <SkipForward size={20} />
+                  <SkipForward size={19} />
                 </button>
               </div>
             </div>
 
-            {/* Speakers & Volume Controls */}
-            <div className="bg-slate-900/70 border border-slate-800/90 rounded-2xl p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
+            {/* Rooms & Volume Card */}
+            <div className="card">
+              <div className="card-header">
+                <h3 className="card-title">
+                  <Speaker size={18} style={{ color: 'var(--gold)' }} />
                   Rooms &amp; Volume
                 </h3>
                 {rooms.length > 1 && (
                   <button
+                    className="btn btn-sm"
                     onClick={handleGroupAll}
                     disabled={busyKey !== null}
-                    className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-slate-700/60 transition cursor-pointer disabled:opacity-50"
                   >
                     Group All
                   </button>
                 )}
               </div>
 
-              <div className="space-y-3">
+              <div className="stack" style={{ gap: 10 }}>
                 {rooms.map((room) => {
                   const vol = localVolumes[room.ip] ?? room.volume;
                   const isInGroup = activeRoom && room.coordinatorIp === activeRoom.coordinatorIp;
@@ -491,38 +571,47 @@ export function SonosView() {
                   return (
                     <div
                       key={room.ip}
-                      className="p-3.5 rounded-xl bg-slate-800/50 border border-slate-700/50 space-y-2.5"
+                      style={{
+                        background: 'var(--surface-alt)',
+                        border: '1.5px solid var(--border)',
+                        borderRadius: 14,
+                        padding: '12px 14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                      }}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-white text-sm truncate">
-                              {room.name}
+                      <div className="row" style={{ justifyContent: 'space-between' }}>
+                        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                          <span style={{ fontWeight: 800, fontSize: 15 }}>{room.name}</span>
+                          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                            {room.model}
+                          </span>
+                          {room.transportState === 'PLAYING' && (
+                            <span
+                              className="badge"
+                              style={{
+                                background: 'rgba(39, 103, 73, 0.14)',
+                                color: 'var(--success)',
+                                fontSize: 11,
+                              }}
+                            >
+                              Playing
                             </span>
-                            {room.transportState === 'PLAYING' && (
-                              <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                                Playing
-                              </span>
-                            )}
-                            {groupSize > 1 && !isCoord && (
-                              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300">
-                                Grouped
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-400">{room.model}</p>
+                          )}
+                          {groupSize > 1 && !isCoord && (
+                            <span className="badge" style={{ fontSize: 11 }}>
+                              Grouped
+                            </span>
+                          )}
                         </div>
 
                         {activeRoom && room.ip !== activeRoom.coordinatorIp && (
                           <button
+                            className="btn btn-sm"
                             onClick={() => handleToggleGroupMember(room)}
                             disabled={busyKey !== null}
-                            className={`flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border transition cursor-pointer disabled:opacity-50 ${
-                              isInGroup
-                                ? 'bg-sky-500/15 border-sky-500/30 text-sky-300 hover:bg-rose-500/15 hover:border-rose-500/30 hover:text-rose-300'
-                                : 'bg-slate-700/60 border-slate-600/60 text-slate-300 hover:bg-emerald-500/20 hover:border-emerald-500/40 hover:text-emerald-300'
-                            }`}
-                            title={isInGroup ? 'Ungroup speaker' : `Group with ${activeRoom.name}`}
+                            style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
                           >
                             {isInGroup ? <Unlink size={12} /> : <Link2 size={12} />}
                             {isInGroup ? 'Ungroup' : 'Join'}
@@ -530,15 +619,17 @@ export function SonosView() {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-3">
+                      <div className="row" style={{ gap: 10 }}>
                         <button
+                          className="btn btn-sm"
                           onClick={() => handleToggleMute(room)}
-                          className={`p-1.5 rounded-lg transition cursor-pointer ${
-                            room.muted
-                              ? 'bg-rose-500/20 text-rose-400'
-                              : 'bg-slate-700/60 text-slate-300 hover:text-white'
-                          }`}
                           title={room.muted ? 'Unmute' : 'Mute'}
+                          style={{
+                            minHeight: 34,
+                            width: 38,
+                            padding: 0,
+                            color: room.muted ? 'var(--danger)' : 'var(--text)',
+                          }}
                         >
                           {room.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
                         </button>
@@ -558,10 +649,23 @@ export function SonosView() {
                           onTouchEnd={(e) =>
                             handleVolumeCommit(room.ip, Number((e.target as HTMLInputElement).value))
                           }
-                          className="flex-1 accent-emerald-400 cursor-pointer h-2 rounded-lg"
+                          style={{
+                            flex: 1,
+                            accentColor: 'var(--gold)',
+                            cursor: 'pointer',
+                            height: 6,
+                          }}
                         />
 
-                        <span className="w-9 text-right text-xs font-mono text-slate-300">
+                        <span
+                          style={{
+                            width: 38,
+                            textAlign: 'right',
+                            fontSize: 13,
+                            fontWeight: 700,
+                            color: 'var(--text-muted)',
+                          }}
+                        >
                           {vol}%
                         </span>
                       </div>
@@ -573,73 +677,84 @@ export function SonosView() {
           </div>
 
           {/* Right Column: Spotify & Sonos Favorites */}
-          <div className="lg:col-span-7 bg-slate-900/70 border border-slate-800/90 rounded-2xl p-5 flex flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="card">
+            <div className="card-header" style={{ flexWrap: 'wrap' }}>
               <div>
-                <h3 className="text-base font-bold text-white">
+                <h3 className="card-title">
+                  <Music size={18} style={{ color: 'var(--gold)' }} />
                   Spotify &amp; Sonos Favorites
                 </h3>
-                <p className="text-xs text-slate-400">
-                  Tap any playlist or station to stream to{' '}
-                  <span className="text-emerald-400 font-semibold">
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                  Tap to play on{' '}
+                  <strong>
                     {target === 'everywhere' ? 'Everywhere' : activeRoom?.name || 'selected room'}
-                  </span>
-                </p>
+                  </strong>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <div className="flex rounded-xl bg-slate-800/90 p-1 border border-slate-700/60">
-                  <button
-                    onClick={() => setServiceFilter('all')}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      serviceFilter === 'all'
-                        ? 'bg-slate-700 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    All ({favorites.length})
-                  </button>
-                  <button
-                    onClick={() => setServiceFilter('spotify')}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      serviceFilter === 'spotify'
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Spotify
-                  </button>
-                </div>
+              <div className="row" style={{ gap: 6 }}>
+                <button
+                  className={`pill ${serviceFilter === 'all' ? 'active' : ''}`}
+                  onClick={() => setServiceFilter('all')}
+                  style={{ padding: '5px 12px', fontSize: 12 }}
+                >
+                  All ({favorites.length})
+                </button>
+                <button
+                  className={`pill ${serviceFilter === 'spotify' ? 'active' : ''}`}
+                  onClick={() => setServiceFilter('spotify')}
+                  style={{ padding: '5px 12px', fontSize: 12 }}
+                >
+                  Spotify
+                </button>
               </div>
             </div>
 
-            {/* Search */}
-            <div className="relative">
-              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <div style={{ position: 'relative', marginBottom: 14 }}>
+              <Search
+                size={16}
+                style={{
+                  position: 'absolute',
+                  left: 14,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-muted)',
+                }}
+              />
               <input
                 type="text"
+                className="input"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search favorites, playlists, radio stations..."
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-800/80 border border-slate-700/60 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500/60"
+                placeholder="Search favorites, playlists, stations..."
+                style={{ paddingLeft: 40 }}
               />
             </div>
 
             {filteredFavorites.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center py-12 text-center space-y-2">
-                <Music size={34} className="text-slate-600" />
-                <p className="text-sm font-medium text-slate-300">
+              <div style={{ textAlign: 'center', padding: '42px 16px', color: 'var(--text-muted)' }}>
+                <Music size={32} style={{ opacity: 0.5, marginBottom: 8 }} />
+                <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)' }}>
                   {favorites.length === 0
                     ? 'No Sonos Favorites found yet'
-                    : 'No favorites match your filter'}
-                </p>
-                <p className="text-xs text-slate-400 max-w-sm">
-                  Open the Sonos app on your phone and save any Spotify playlist, album, or radio station to{' '}
-                  <span className="text-slate-200 font-medium">Sonos Favorites</span> — it will appear here automatically.
-                </p>
+                    : 'No favorites match your search'}
+                </div>
+                <div style={{ fontSize: 13, marginTop: 4 }}>
+                  Save any Spotify playlist or radio station to <strong>Sonos Favorites</strong> in
+                  the Sonos app and it will appear here automatically.
+                </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[540px] overflow-y-auto pr-1">
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                  gap: 10,
+                  maxHeight: 540,
+                  overflowY: 'auto',
+                  paddingRight: 2,
+                }}
+              >
                 {filteredFavorites.map((fav) => {
                   const isSpotify = fav.serviceLabel.toLowerCase().includes('spotify');
                   const isStarting = busyKey === `fav-${fav.id}`;
@@ -649,37 +764,70 @@ export function SonosView() {
                       key={fav.id}
                       onClick={() => handlePlayFavorite(fav)}
                       disabled={busyKey !== null}
-                      className="group flex items-center gap-3 p-3 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/50 hover:border-emerald-500/40 text-left transition cursor-pointer disabled:opacity-60"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 12,
+                        padding: 10,
+                        borderRadius: 14,
+                        border: '1.5px solid var(--border)',
+                        background: 'var(--surface-alt)',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        transition: 'transform 0.15s, border-color 0.15s',
+                      }}
                     >
-                      <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-900 flex-shrink-0 border border-slate-700/50 flex items-center justify-center relative">
+                      <div
+                        style={{
+                          width: 52,
+                          height: 52,
+                          borderRadius: 10,
+                          overflow: 'hidden',
+                          flexShrink: 0,
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
                         {fav.albumArtUrl ? (
                           <img
                             src={fav.albumArtUrl}
                             alt={fav.title}
-                            className="w-full h-full object-cover"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                           />
+                        ) : isStarting ? (
+                          <RefreshCw size={18} style={{ color: 'var(--gold)' }} />
                         ) : (
-                          <Music size={22} className="text-slate-500" />
+                          <Play size={18} style={{ color: 'var(--gold)' }} fill="currentColor" />
                         )}
-                        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
-                          {isStarting ? (
-                            <RefreshCw size={18} className="text-emerald-400 animate-spin" />
-                          ) : (
-                            <Play size={20} className="text-emerald-400" fill="currentColor" />
-                          )}
-                        </div>
                       </div>
 
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-white truncate group-hover:text-emerald-300 transition">
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div
+                          style={{
+                            fontSize: 14,
+                            fontWeight: 700,
+                            color: 'var(--text)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
                           {fav.title}
-                        </p>
+                        </div>
                         <span
-                          className={`inline-block mt-1 text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                            isSpotify
-                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25'
-                              : 'bg-slate-700/70 text-slate-300'
-                          }`}
+                          className="badge"
+                          style={{
+                            marginTop: 4,
+                            fontSize: 10,
+                            padding: '2px 8px',
+                            background: isSpotify
+                              ? 'rgba(39, 103, 73, 0.14)'
+                              : 'var(--gold-soft)',
+                            color: isSpotify ? 'var(--success)' : 'var(--text)',
+                          }}
                         >
                           {fav.serviceLabel}
                         </span>
