@@ -239,7 +239,41 @@ def load_whisper_model():
     return _whisper_model
 
 
+_cloud_stt_disabled = False
+
+
 def send_audio_to_hub(wav_bytes: bytes):
+    global _cloud_stt_disabled
+    b64 = base64.b64encode(wav_bytes).decode("ascii")
+
+    # 1. Try Google Cloud Speech-to-Text first (super fast & accurate)
+    if not _cloud_stt_disabled:
+        try:
+            t0 = time.time()
+            stt_res = requests.post(
+                f"{HUB_URL}/api/assistant/stt",
+                json={"audioBase64": b64, "sampleRateHertz": SAMPLE_RATE},
+                timeout=10,
+            )
+            if stt_res.ok:
+                transcript = (stt_res.json().get("transcript") or "").strip()
+                if transcript:
+                    print(f"🗣️ Cloud STT ({time.time() - t0:.2f}s): {transcript}")
+                    res = requests.post(
+                        f"{HUB_URL}/api/assistant/ask",
+                        json={"message": transcript},
+                        timeout=30,
+                    )
+                    res.raise_for_status()
+                    return res.json()
+            elif stt_res.status_code in (400, 403):
+                err_msg = stt_res.text[:180]
+                print(f"[cloud-stt] disabled or not enabled yet ({stt_res.status_code}): {err_msg}")
+                _cloud_stt_disabled = True
+        except Exception as exc:
+            print(f"[cloud-stt] fallback to faster-whisper: {exc}")
+
+    # 2. Fallback to local faster-whisper
     model = load_whisper_model()
     if model is not None:
         try:
@@ -252,7 +286,7 @@ def send_audio_to_hub(wav_bytes: bytes):
             )
             transcript = " ".join(seg.text.strip() for seg in segments).strip()
             if transcript:
-                print(f"🗣️ Heard ({time.time() - t0:.2f}s): {transcript}")
+                print(f"🗣️ Whisper ({time.time() - t0:.2f}s): {transcript}")
                 res = requests.post(
                     f"{HUB_URL}/api/assistant/ask",
                     json={"message": transcript},
@@ -263,7 +297,6 @@ def send_audio_to_hub(wav_bytes: bytes):
         except Exception as exc:
             print(f"[whisper] fallback to audio upload: {exc}")
 
-    b64 = base64.b64encode(wav_bytes).decode("ascii")
     res = requests.post(
         f"{HUB_URL}/api/assistant/ask-audio",
         json={"audioBase64": b64, "mimeType": "audio/wav"},

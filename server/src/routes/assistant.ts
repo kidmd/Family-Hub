@@ -288,3 +288,49 @@ assistantRouter.post('/assistant/tts', async (req, res) => {
     res.status(500).json({ error: err instanceof Error ? err.message : 'TTS error' });
   }
 });
+
+assistantRouter.post('/assistant/stt', async (req, res) => {
+  const configured = Boolean(getSetting('google_tts_service_account_json', '').trim());
+  if (!configured) return res.status(400).json({ error: 'Google Cloud Service Account not configured' });
+
+  const audioBase64 = String(req.body?.audioBase64 || '').trim();
+  const sampleRateHertz = Number(req.body?.sampleRateHertz || 16000);
+  if (!audioBase64) return res.status(400).json({ error: 'audioBase64 is required' });
+
+  try {
+    const token = await getCloudTtsAccessToken();
+    const sttRes = await fetch('https://speech.googleapis.com/v1/speech:recognize', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        config: {
+          encoding: 'LINEAR16',
+          sampleRateHertz,
+          languageCode: 'en-US',
+          model: 'latest_short',
+          enableAutomaticPunctuation: true,
+        },
+        audio: { content: audioBase64 },
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (!sttRes.ok) {
+      const errText = await sttRes.text();
+      return res.status(sttRes.status).json({ error: `Cloud STT error (${sttRes.status}): ${errText.slice(0, 260)}` });
+    }
+    const json = (await sttRes.json()) as {
+      results?: { alternatives?: { transcript?: string }[] }[];
+    };
+    const transcript = (json.results || [])
+      .map((r) => r.alternatives?.[0]?.transcript || '')
+      .join(' ')
+      .trim();
+    res.json({ transcript });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'STT error' });
+  }
+});
