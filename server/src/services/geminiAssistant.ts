@@ -436,6 +436,21 @@ function buildHubContext(): string {
   const memories = db
     .prepare('SELECT fact FROM assistant_memories ORDER BY id DESC LIMIT 40')
     .all() as { fact: string }[];
+  const openTodos = db
+    .prepare(
+      `SELECT t.title, t.due_date, t.priority, fm.name as member_name
+       FROM todos t
+       LEFT JOIN family_members fm ON fm.id = t.member_id
+       WHERE t.completed = 0
+       ORDER BY t.due_date IS NULL ASC, t.due_date ASC, t.id DESC
+       LIMIT 40`
+    )
+    .all() as { title: string; due_date: string | null; priority: string; member_name: string | null }[];
+  const todoLines = openTodos.map((t) => {
+    const who = t.member_name || 'Unassigned';
+    const due = t.due_date ? ` (due ${t.due_date})` : '';
+    return `[${who}] ${t.title}${due}`;
+  });
 
   return [
     `Hub Name: ${hubName}`,
@@ -444,6 +459,7 @@ function buildHubContext(): string {
     `Family Members: ${members.map((m) => m.name).join(', ') || 'None added yet'}`,
     `Shopping Stores: ${stores.map((s) => s.name).join(', ')}`,
     `Today's Events: ${todayEvents.length ? todayEvents.map((e) => e.title).join('; ') : 'None'}`,
+    `Open To-Dos: ${todoLines.length ? todoLines.join('; ') : 'None'}`,
     `Tonight's Dinner: ${tonightMeal ? tonightMeal.meal_name : 'Not planned yet'}`,
     `Next Disney Trip: ${activeTrip ? `${activeTrip.name} (${activeTrip.resort}) starting ${activeTrip.start_date}` : 'Not set yet'}`,
     `Favorite Sports Teams: Nebraska Cornhuskers Football, Nebraska Cornhuskers Volleyball, Notre Dame Fighting Irish Football, Benedictine College Football, Los Angeles Kings, Anaheim Ducks, Iowa Wild, Buffalo Bills, Buffalo Sabres, Los Angeles Dodgers, Reinsvold Hockey League (Bubble Hockey)`,
