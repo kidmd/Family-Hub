@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '../api';
 import { CalendarEvent, FamilyMember, GoogleStatus } from '../types';
 import { formatEventTitle, shouldHideEventLocation, sortEventsDadCallFirst } from '../utils/eventDisplay';
@@ -52,6 +52,30 @@ export const CalendarView: React.FC<Props> = ({ events, members, googleStatus, o
   const [location, setLocation] = useState('');
   const [description, setDescription] = useState('');
   const [isRunDisney, setIsRunDisney] = useState(false);
+
+  // Magic Import state
+  const [magicOpen, setMagicOpen] = useState(false);
+  const [magicText, setMagicText] = useState('');
+  const [magicFileName, setMagicFileName] = useState('');
+  const [magicFileBase64, setMagicFileBase64] = useState('');
+  const [magicMimeType, setMagicMimeType] = useState('');
+  const [magicLoading, setMagicLoading] = useState(false);
+  const [magicError, setMagicError] = useState('');
+  const [magicSaving, setMagicSaving] = useState(false);
+  const [magicMemberId, setMagicMemberId] = useState('');
+  const [magicCalId, setMagicCalId] = useState('');
+  const [magicEvents, setMagicEvents] = useState<
+    {
+      selected: boolean;
+      title: string;
+      date: string;
+      all_day: boolean;
+      start_time: string;
+      end_time: string;
+      location: string;
+      description: string;
+    }[]
+  >([]);
 
   const memberMap = useMemo(() => {
     const m = new Map<number, FamilyMember>();
@@ -246,6 +270,22 @@ export const CalendarView: React.FC<Props> = ({ events, members, googleStatus, o
               <RefreshCw size={15} /> {syncing ? 'Syncing...' : 'Sync Google'}
             </button>
           )}
+          <button
+            className="btn btn-sm"
+            onClick={() => {
+              setMagicError('');
+              setMagicEvents([]);
+              setMagicText('');
+              setMagicFileName('');
+              setMagicFileBase64('');
+              setMagicMimeType('');
+              setMagicMemberId('');
+              setMagicCalId(googleStatus?.calendars.find((c) => c.selected)?.id || '');
+              setMagicOpen(true);
+            }}
+          >
+            <Sparkles size={15} /> Magic Import
+          </button>
           <button className="btn btn-gold" onClick={() => openNewModal()}>
             <Plus size={18} /> Add Event
           </button>
@@ -662,6 +702,294 @@ export const CalendarView: React.FC<Props> = ({ events, members, googleStatus, o
               </div>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Magic Import Modal */}
+      {magicOpen && (
+        <div className="modal-backdrop" onClick={() => setMagicOpen(false)}>
+          <div className="modal stack" style={{ maxWidth: 600, width: '94vw' }} onClick={(e) => e.stopPropagation()}>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <div className="row" style={{ gap: 8 }}>
+                <Sparkles size={20} style={{ color: 'var(--gold)' }} />
+                <h3 style={{ margin: 0 }}>Magic Import to Calendar</h3>
+              </div>
+              <button type="button" className="btn btn-sm" onClick={() => setMagicOpen(false)} aria-label="Close">
+                <X size={16} />
+              </button>
+            </div>
+
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+              Snap a photo of a paper flyer, upload a screenshot or PDF, or paste an email/schedule below—Gemini will
+              extract the dates and times for you to review.
+            </p>
+
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                <Camera size={15} /> {magicFileName ? magicFileName : 'Photo / Screenshot / PDF'}
+                <input
+                  type="file"
+                  accept="image/*,application/pdf,.txt"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setMagicFileName(file.name);
+                    setMagicMimeType(file.type || 'image/jpeg');
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      const result = String(reader.result || '');
+                      const base64 = result.includes(',') ? result.split(',')[1] : result;
+                      setMagicFileBase64(base64);
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </label>
+              {magicFileName && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setMagicFileName('');
+                    setMagicFileBase64('');
+                    setMagicMimeType('');
+                  }}
+                >
+                  Clear File
+                </button>
+              )}
+            </div>
+
+            <textarea
+              className="textarea"
+              rows={3}
+              placeholder="Or paste an email, game schedule, or school flyer text here..."
+              value={magicText}
+              onChange={(e) => setMagicText(e.target.value)}
+            />
+
+            {magicError && (
+              <div style={{ fontSize: 12.5, color: '#b91c1c', fontWeight: 600 }}>{magicError}</div>
+            )}
+
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-gold"
+                disabled={magicLoading || (!magicText.trim() && !magicFileBase64)}
+                onClick={async () => {
+                  setMagicLoading(true);
+                  setMagicError('');
+                  try {
+                    const res = await api.post<{
+                      events: {
+                        title: string;
+                        date: string;
+                        all_day: boolean;
+                        start_time: string;
+                        end_time: string;
+                        location: string;
+                        description: string;
+                      }[];
+                    }>('/api/calendar/magic-import', {
+                      text: magicText,
+                      fileBase64: magicFileBase64,
+                      mimeType: magicMimeType,
+                    });
+                    if (!res.events || res.events.length === 0) {
+                      setMagicError('No events found in that file or text.');
+                    } else {
+                      setMagicEvents(res.events.map((ev) => ({ ...ev, selected: true })));
+                    }
+                  } catch (err) {
+                    setMagicError(err instanceof Error ? err.message : 'Magic Import failed');
+                  } finally {
+                    setMagicLoading(false);
+                  }
+                }}
+              >
+                <Sparkles size={15} /> {magicLoading ? 'Extracting…' : 'Extract Events'}
+              </button>
+            </div>
+
+            {magicEvents.length > 0 && (
+              <div className="stack" style={{ gap: 10, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+                <div className="grid-2" style={{ gap: 8 }}>
+                  <label className="stack" style={{ gap: 4 }}>
+                    <span style={{ fontSize: 12, fontWeight: 600 }}>Assign Family Member</span>
+                    <select className="select" value={magicMemberId} onChange={(e) => setMagicMemberId(e.target.value)}>
+                      <option value="">Everyone / Family</option>
+                      {members.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.avatar} {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {googleStatus?.connected && (
+                    <label className="stack" style={{ gap: 4 }}>
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>Sync to Google Calendar</span>
+                      <select className="select" value={magicCalId} onChange={(e) => setMagicCalId(e.target.value)}>
+                        <option value="">Local Only</option>
+                        {googleStatus.calendars
+                          .filter((c) => c.selected)
+                          .map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.summary}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+
+                <div className="stack" style={{ gap: 8, maxHeight: 260, overflowY: 'auto' }}>
+                  {magicEvents.map((ev, idx) => (
+                    <div
+                      key={idx}
+                      className="stack"
+                      style={{
+                        gap: 6,
+                        padding: 10,
+                        borderRadius: 12,
+                        background: 'var(--bg)',
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      <div className="row" style={{ gap: 8 }}>
+                        <input
+                          type="checkbox"
+                          checked={ev.selected}
+                          onChange={(e) =>
+                            setMagicEvents((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, selected: e.target.checked } : x))
+                            )
+                          }
+                        />
+                        <input
+                          className="input"
+                          style={{ flex: 1, minHeight: 34 }}
+                          value={ev.title}
+                          onChange={(e) =>
+                            setMagicEvents((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x))
+                            )
+                          }
+                        />
+                        <input
+                          className="input"
+                          type="date"
+                          style={{ width: 140, minHeight: 34 }}
+                          value={ev.date}
+                          onChange={(e) =>
+                            setMagicEvents((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, date: e.target.value } : x))
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="row" style={{ gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+                        <label className="row" style={{ gap: 4, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={ev.all_day}
+                            onChange={(e) =>
+                              setMagicEvents((prev) =>
+                                prev.map((x, i) => (i === idx ? { ...x, all_day: e.target.checked } : x))
+                              )
+                            }
+                          />
+                          All Day
+                        </label>
+                        {!ev.all_day && (
+                          <>
+                            <input
+                              className="input"
+                              type="time"
+                              style={{ width: 115, minHeight: 32 }}
+                              value={ev.start_time}
+                              onChange={(e) =>
+                                setMagicEvents((prev) =>
+                                  prev.map((x, i) => (i === idx ? { ...x, start_time: e.target.value } : x))
+                                )
+                              }
+                            />
+                            <span>to</span>
+                            <input
+                              className="input"
+                              type="time"
+                              style={{ width: 115, minHeight: 32 }}
+                              value={ev.end_time}
+                              onChange={(e) =>
+                                setMagicEvents((prev) =>
+                                  prev.map((x, i) => (i === idx ? { ...x, end_time: e.target.value } : x))
+                                )
+                              }
+                            />
+                          </>
+                        )}
+                        <input
+                          className="input"
+                          style={{ flex: 1, minWidth: 120, minHeight: 32 }}
+                          placeholder="Location"
+                          value={ev.location}
+                          onChange={(e) =>
+                            setMagicEvents((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, location: e.target.value } : x))
+                            )
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+                  <button type="button" className="btn" onClick={() => setMagicOpen(false)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-gold"
+                    disabled={magicSaving || magicEvents.every((e) => !e.selected)}
+                    onClick={async () => {
+                      setMagicSaving(true);
+                      try {
+                        for (const ev of magicEvents) {
+                          if (!ev.selected || !ev.title.trim()) continue;
+                          const start_time = ev.all_day
+                            ? ev.date
+                            : new Date(`${ev.date}T${ev.start_time || '09:00'}:00`).toISOString();
+                          const end_time = ev.all_day
+                            ? ev.date
+                            : new Date(`${ev.date}T${ev.end_time || '10:00'}:00`).toISOString();
+                          await api.post('/api/events', {
+                            title: ev.title.trim(),
+                            location: ev.location,
+                            description: ev.description,
+                            start_time,
+                            end_time,
+                            all_day: ev.all_day,
+                            member_id: magicMemberId ? Number(magicMemberId) : null,
+                            google_calendar_id: magicCalId || null,
+                          });
+                        }
+                        setMagicOpen(false);
+                        onRefresh();
+                      } finally {
+                        setMagicSaving(false);
+                      }
+                    }}
+                  >
+                    {magicSaving
+                      ? 'Importing…'
+                      : `Import ${magicEvents.filter((e) => e.selected).length} Event(s)`}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

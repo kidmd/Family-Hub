@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { db } from '../db/database.js';
+import { db, getSetting } from '../db/database.js';
 import {
   disconnectGoogle,
   getGoogleAuthUrl,
@@ -11,6 +11,7 @@ import {
   syncGoogleCalendars,
   syncGoogleEvents,
 } from '../services/googleCalendar.js';
+import { recordGeminiUsage } from '../services/usageTracker.js';
 
 export const calendarRouter = Router();
 
@@ -232,6 +233,105 @@ calendarRouter.delete('/events/:id', async (req, res) => {
 
   db.prepare('DELETE FROM calendar_events WHERE id = ?').run(id);
   res.json({ ok: true });
+});
+
+calendarRouter.post('/calendar/magic-import', async (req, res) => {
+  try {
+    const apiKey = getSetting('gemini_api_key', '').trim();
+    if (!apiKey) {
+      return res.status(400).json({ error: 'Add your Gemini API key in Settings to use Magic Import.' });
+    }
+
+    const text = String(req.body?.text || '').trim();
+    const fileBase64 = String(req.body?.fileBase64 || '').trim();
+    const mimeType = String(req.body?.mimeType || 'image/jpeg').trim();
+    if (!text && !fileBase64) {
+      return res.status(400).json({ error: 'Provide an image, PDF, or schedule text to extract events.' });
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const parts: Record<string, unknown>[] = [];
+    if (fileBase64) {
+      parts.push({ inline_data: { mime_type: mimeType, data: fileBase64 } });
+    }
+    parts.push({
+      text: `Extract all calendar events from the provided ${fileBase64 ? 'document/image' : 'text'}${text ? `:\n\n${text}` : ''}.
+Today's date is ${today}. If a year is omitted, infer the next upcoming occurrence relative to ${today}.
+Return ONLY a JSON array of objects with these fields:
+- title (string, concise event name)
+- date (string, YYYY-MM-DD)
+- all_day (boolean, true if no specific start time is given)
+- start_time (string, 24-hour HH:MM, or "09:00" if all_day is true)
+- end_time (string, 24-hour HH:MM, default 1 hour after start_time if not specified)
+- location (string, empty string if none)
+- description (string, brief extra details or empty string)`,
+    });
+
+    const model = getSetting('gemini_model', 'gemini-flash-lite-latest').trim() || 'gemini-flash-lite-latest';
+    const candidates = Array.from(new Set([model, 'gemini-flash-lite-latest', 'gemini-flash-latest']));
+    let extractedText = '';
+    let lastErr = 'Magic Import failed';
+
+    for (const m of candidates) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      try {
+        const gRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              thinkingConfig: { thinkingBudget: 0 },
+            },
+          }),
+          signal: AbortSignal.timeout(15000),
+        });
+        if (gRes.ok) {
+          const json = (await gRes.json()) as {
+            candidates?: { content?: { parts?: { text?: string }[] } }[];
+            usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+          };
+          recordGeminiUsage({
+            inputTokens: json.usageMetadata?.promptTokenCount,
+            outputTokens: json.usageMetadata?.candidatesTokenCount,
+          });
+          extractedText = (json.candidates?.[0]?.content?.parts || [])
+            .map((p) => p.text || '')
+            .join('')
+            .trim();
+          break;
+        }
+        lastErr = `Gemini API error (${gRes.status})`;
+      } catch (e) {
+        lastErr = e instanceof Error ? e.message : 'Request failed';
+      }
+    }
+
+    if (!extractedText) {
+      return res.status(502).json({ error: lastErr });
+    }
+
+    const cleaned = extractedText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const parsed = JSON.parse(cleaned) as unknown;
+    const list = Array.isArray(parsed) ? parsed : [];
+    const events = list
+      .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+      .map((ev) => ({
+        title: String(ev.title || '').trim(),
+        date: String(ev.date || today).slice(0, 10),
+        all_day: Boolean(ev.all_day),
+        start_time: String(ev.start_time || '09:00').slice(0, 5),
+        end_time: String(ev.end_time || '10:00').slice(0, 5),
+        location: String(ev.location || '').trim(),
+        description: String(ev.description || '').trim(),
+      }))
+      .filter((ev) => ev.title && /^\d{4}-\d{2}-\d{2}$/.test(ev.date));
+
+    res.json({ events });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Magic Import failed' });
+  }
 });
 
 // --- Google Calendar OAuth & Sync ---
