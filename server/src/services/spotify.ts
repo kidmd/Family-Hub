@@ -165,7 +165,7 @@ export async function searchSpotify(query: string): Promise<{
   const params = new URLSearchParams({
     q,
     type: 'track,playlist,album',
-    limit: '12',
+    limit: '10',
   });
   const res = await fetch(`https://api.spotify.com/v1/search?${params.toString()}`, {
     headers: { Authorization: `Bearer ${token}` },
