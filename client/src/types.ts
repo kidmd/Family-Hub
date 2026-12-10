@@ -346,6 +346,11 @@ export interface PuzzleSolveRecord {
 
 export interface TodayPuzzlesPayload {
   dateKey: string;
+  connectionsBank?: {
+    totalGroups: number;
+    usedGroups: number;
+    remainingPuzzles: number;
+  };
   connections: {
     puzzle: ConnectionsPuzzle;
     solvedBy: string;

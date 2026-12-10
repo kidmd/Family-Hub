@@ -1253,9 +1253,27 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
         </div>
         <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.55 }}>
           Your puzzle bank uses 1 family group + 3 classic NYT-style groups with red herrings and
-          tracks used groups starting Christmas 2026. Click below anytime to generate a fresh
-          2,200+ group bank (~$0.08 Gemini API, ~2 minutes in background).
+          tracks used groups starting Christmas 2026. When 14 or fewer puzzles remain, the Hub will
+          keep reminding you here and on the main screen. Regenerating a fresh ~2,200+ group batch
+          uses a few API credits — check current AI/API pricing &amp; options at the time before
+          running.
         </p>
+        {bankStats && bankStats.remainingPuzzles <= 14 && (
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'rgba(200, 149, 46, 0.14)',
+              border: '1px solid var(--gold)',
+              fontSize: 12.5,
+              lineHeight: 1.5,
+            }}
+          >
+            <strong>Reminder:</strong> Only {bankStats.remainingPuzzles} unique puzzle
+            {bankStats.remainingPuzzles === 1 ? '' : 's'} left! Regenerating will cost a few API
+            credits — check current AI/API pricing &amp; options before clicking Regenerate.
+          </div>
+        )}
         <div className="row" style={{ flexWrap: 'wrap', gap: 10 }}>
           <button
             className="btn btn-gold"
@@ -1264,6 +1282,7 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
               try {
                 const r = await api.post<{ message: string }>('/api/puzzles/connections/generate-bank', {});
                 setBankMsg(r.message);
+                onRefreshAll();
               } catch (err) {
                 setBankMsg(err instanceof Error ? err.message : 'Failed to start generator');
               }
@@ -1271,7 +1290,13 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
           >
             <RefreshCw size={15} /> Regenerate Fresh Connections Bank
           </button>
-          <button className="btn btn-sm" onClick={loadBankStats}>
+          <button
+            className="btn btn-sm"
+            onClick={() => {
+              loadBankStats();
+              onRefreshAll();
+            }}
+          >
             Refresh Count
           </button>
         </div>

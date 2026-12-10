@@ -41,6 +41,7 @@ puzzlesRouter.get('/puzzles/today', async (_req, res) => {
 
   res.json({
     dateKey,
+    connectionsBank: getConnectionsBankStats(),
     connections: {
       puzzle: JSON.parse(connRow.puzzle_json) as ConnectionsPuzzle,
       solvedBy: connRow.solved_by || connSolves.map((s) => s.solver_name).join(', '),

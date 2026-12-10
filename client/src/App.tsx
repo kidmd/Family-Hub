@@ -627,6 +627,39 @@ export const App: React.FC = () => {
 
       {/* Main Content */}
       <main className="main-content">
+        {puzzles?.connectionsBank && puzzles.connectionsBank.remainingPuzzles <= 14 && (
+          <div
+            className="card"
+            style={{
+              marginBottom: 14,
+              padding: '12px 16px',
+              background: 'rgba(200, 149, 46, 0.14)',
+              border: '1.5px solid var(--gold)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 240 }}>
+              <strong style={{ fontSize: 14, color: 'var(--text)' }}>
+                🧩 Connections Puzzle Bank Running Low — {puzzles.connectionsBank.remainingPuzzles}{' '}
+                puzzle{puzzles.connectionsBank.remainingPuzzles === 1 ? '' : 's'} left
+              </strong>
+              <span style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                Generating a fresh ~2-year batch will use a few API credits — check current AI/API
+                pricing &amp; options before running (since AI may be totally different by now). This
+                reminder stays until you make more puzzles.
+              </span>
+            </div>
+            {tab !== 'settings' && (
+              <button className="btn btn-gold btn-sm" onClick={() => setTab('settings')}>
+                Open Settings to Regenerate
+              </button>
+            )}
+          </div>
+        )}
         {tab === 'overview' && (
           <OverviewView
             events={events}
@@ -673,6 +706,7 @@ export const App: React.FC = () => {
               refreshAll();
               refreshWeather();
               refreshPhotos();
+              refreshPuzzles();
             }}
           />
         )}
