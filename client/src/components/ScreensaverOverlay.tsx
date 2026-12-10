@@ -971,11 +971,26 @@ export const ScreensaverOverlay: React.FC<Props> = ({
               {weather.icon} {weather.temperature}°{weather.units === 'celsius' ? 'C' : 'F'}
             </div>
           )}
-          {activeTrip && (
-            <div style={{ fontSize: 15, color: '#f4d57b', fontWeight: 700, marginTop: 6 }}>
-              🏰 {daysUntil(activeTrip.start_date)} days until {activeTrip.name}
-            </div>
-          )}
+          {(() => {
+            const upcoming = countdowns.filter((c) => daysUntil(c.target_date) >= 0);
+            const cur = upcoming.length > 0 ? upcoming[idx % upcoming.length] : null;
+            if (cur) {
+              const d = daysUntil(cur.target_date);
+              return (
+                <div style={{ fontSize: 15, color: '#f4d57b', fontWeight: 700, marginTop: 6 }}>
+                  {cur.icon || '🎉'} {d === 0 ? `Today: ${cur.title}!` : `${d} day${d === 1 ? '' : 's'} until ${cur.title}`}
+                </div>
+              );
+            }
+            if (activeTrip) {
+              return (
+                <div style={{ fontSize: 15, color: '#f4d57b', fontWeight: 700, marginTop: 6 }}>
+                  🏰 {daysUntil(activeTrip.start_date)} days until {activeTrip.name}
+                </div>
+              );
+            }
+            return null;
+          })()}
           <div style={{ fontSize: 11, opacity: 0.65, marginTop: 8 }}>Tap anywhere to wake</div>
         </div>
       </div>
