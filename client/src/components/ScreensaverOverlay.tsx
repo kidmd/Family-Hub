@@ -973,7 +973,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
           )}
           {(() => {
             const upcoming = countdowns.filter((c) => daysUntil(c.target_date) >= 0);
-            const cur = upcoming.length > 0 ? upcoming[idx % upcoming.length] : null;
+            const cur = upcoming.length > 0 ? upcoming[photoIdx % upcoming.length] : null;
             if (cur) {
               const d = daysUntil(cur.target_date);
               return (
