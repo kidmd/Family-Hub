@@ -963,11 +963,6 @@ export const ScreensaverOverlay: React.FC<Props> = ({
           )}
           <div style={{ fontSize: 58, fontWeight: 700, lineHeight: 1 }}>{timeStr}</div>
           <div style={{ fontSize: 18, opacity: 0.9, marginTop: 6 }}>{dateStr}</div>
-          {nextEvent && (
-            <div style={{ fontSize: 14, color: '#f4d57b', marginTop: 8, fontWeight: 600 }}>
-              Next: {nextEvent.title}
-            </div>
-          )}
         </div>
 
         <div style={{ textAlign: 'right' }}>
