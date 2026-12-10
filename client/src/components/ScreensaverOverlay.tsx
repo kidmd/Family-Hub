@@ -972,24 +972,22 @@ export const ScreensaverOverlay: React.FC<Props> = ({
             </div>
           )}
           {(() => {
-            const upcoming = countdowns.filter((c) => daysUntil(c.target_date) >= 0);
-            const cur = upcoming.length > 0 ? upcoming[photoIdx % upcoming.length] : null;
-            if (cur) {
-              const d = daysUntil(cur.target_date);
-              return (
-                <div style={{ fontSize: 15, color: '#f4d57b', fontWeight: 700, marginTop: 6 }}>
-                  {cur.icon || '🎉'} {d === 0 ? `Today: ${cur.title}!` : `${d} day${d === 1 ? '' : 's'} until ${cur.title}`}
-                </div>
-              );
+            const items: { icon: string; title: string; days: number }[] = countdowns
+              .filter((c) => daysUntil(c.target_date) >= 0)
+              .map((c) => ({ icon: c.icon || '🎉', title: c.title, days: daysUntil(c.target_date) }));
+            if (activeTrip && daysUntil(activeTrip.start_date) >= 0) {
+              const tripDays = daysUntil(activeTrip.start_date);
+              if (!items.some((i) => i.title.toLowerCase() === activeTrip.name.toLowerCase())) {
+                items.push({ icon: '🏰', title: activeTrip.name, days: tripDays });
+              }
             }
-            if (activeTrip) {
-              return (
-                <div style={{ fontSize: 15, color: '#f4d57b', fontWeight: 700, marginTop: 6 }}>
-                  🏰 {daysUntil(activeTrip.start_date)} days until {activeTrip.name}
-                </div>
-              );
-            }
-            return null;
+            if (items.length === 0) return null;
+            const cur = items[photoIdx % items.length];
+            return (
+              <div style={{ fontSize: 15, color: '#f4d57b', fontWeight: 700, marginTop: 6 }}>
+                {cur.icon} {cur.days === 0 ? `Today: ${cur.title}!` : `${cur.days} day${cur.days === 1 ? '' : 's'} until ${cur.title}`}
+              </div>
+            );
           })()}
           <div style={{ fontSize: 11, opacity: 0.65, marginTop: 8 }}>Tap anywhere to wake</div>
         </div>
