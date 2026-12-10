@@ -59,6 +59,7 @@ function getStoreAccent(name: string): { color: string; soft: string } {
   if (n.includes('hy-vee') || n.includes('hyvee')) return { color: '#E11D48', soft: 'rgba(225, 29, 72, 0.11)' };
   if (n.includes('target')) return { color: '#EF4444', soft: 'rgba(239, 68, 68, 0.11)' };
   if (n.includes('menards')) return { color: '#16A34A', soft: 'rgba(22, 163, 74, 0.11)' };
+  if (n.includes('costco')) return { color: '#005DAA', soft: 'rgba(0, 93, 170, 0.11)' };
   if (n.includes('amazon')) return { color: '#EA580C', soft: 'rgba(234, 88, 12, 0.11)' };
   return { color: '#8B5CF6', soft: 'rgba(139, 92, 246, 0.11)' };
 }

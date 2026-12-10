@@ -311,6 +311,15 @@ export function initDatabase() {
     // column already exists
   }
 
+  try {
+    const hasCostco = db.prepare("SELECT id FROM custom_lists WHERE LOWER(name) = 'costco'").get();
+    if (!hasCostco) {
+      db.prepare("UPDATE custom_lists SET name = 'Costco', icon = '🏬' WHERE LOWER(name) = 'amazon'").run();
+    }
+  } catch {
+    // ignore
+  }
+
   seedDefaults();
 }
 
@@ -391,7 +400,7 @@ function seedDefaults() {
       'Menards', '🛠️', 0, 2
     );
     db.prepare('INSERT INTO custom_lists (name, icon, is_grocery, sort_order) VALUES (?, ?, ?, ?)').run(
-      'Amazon', '📦', 0, 3
+      'Costco', '🏬', 0, 3
     );
   }
 

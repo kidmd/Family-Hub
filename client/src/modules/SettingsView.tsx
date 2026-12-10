@@ -463,7 +463,7 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             Google AI Studio
           </a>{' '}
           so anyone in the family can talk to <strong>Ask Gemini</strong> in plain English to answer questions, add
-          items to Hy-Vee/Target/Menards/Amazon, schedule calendar events, or plan dinners.
+          items to Hy-Vee/Target/Menards/Costco, schedule calendar events, or plan dinners.
         </p>
         <div className="grid-2">
           <input

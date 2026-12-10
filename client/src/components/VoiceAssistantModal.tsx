@@ -77,8 +77,8 @@ export const VoiceAssistantModal: React.FC<Props> = ({
       id: 1,
       role: 'assistant',
       text: displayName
-        ? `Hello! I’m ${displayName}. Tap the mic or type in plain English — I can add items to Hy-Vee, Target, Menards, or Amazon, schedule events, remember family facts, or answer questions!`
-        : 'Hi! Tap the mic or type in plain English — I can add items to Hy-Vee, Target, Menards, or Amazon, schedule calendar events, remember family facts, or answer questions!',
+        ? `Hello! I’m ${displayName}. Tap the mic or type in plain English — I can add items to Hy-Vee, Target, Menards, or Costco, schedule events, remember family facts, or answer questions!`
+        : 'Hi! Tap the mic or type in plain English — I can add items to Hy-Vee, Target, Menards, or Costco, schedule calendar events, remember family facts, or answer questions!',
     },
   ]);
 

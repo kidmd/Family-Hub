@@ -63,7 +63,7 @@ function normalizeStoreQuery(raw: string): string {
   if (/hy\s*-?\s*v|high\s*-?\s*v|hi\s*-?\s*v|hyvee|ivy|grocery|groceries|shopping/.test(s)) return 'hy-vee';
   if (/menard|minard/.test(s)) return 'menards';
   if (/target/.test(s)) return 'target';
-  if (/amazon/.test(s)) return 'amazon';
+  if (/costco/.test(s)) return 'costco';
   return s;
 }
 
@@ -841,13 +841,13 @@ const GEMINI_TOOLS = [
       },
       {
         name: 'add_shopping_items',
-        description: 'Add one or more items to a family shopping store list (e.g. Hy-Vee, Target, Menards, Amazon).',
+        description: 'Add one or more items to a family shopping store list (e.g. Hy-Vee, Target, Menards, Costco).',
         parameters: {
           type: 'OBJECT',
           properties: {
             store: {
               type: 'STRING',
-              description: 'Store name such as Hy-Vee, Target, Menards, or Amazon. Defaults to Hy-Vee for groceries.',
+              description: 'Store name such as Hy-Vee, Target, Menards, or Costco. Defaults to Hy-Vee for groceries.',
             },
             items: {
               type: 'ARRAY',
@@ -1091,7 +1091,7 @@ async function localFallback(prompt: string): Promise<AssistantResponse> {
   const actions: AssistantActionResult[] = [];
 
   const storePattern =
-    /(?:hy\s*-?\s*vee'?s?|hy\s*-?\s*v'?s?|high\s*-?\s*vee'?s?|high\s*-?\s*v'?s?|hi\s*-?\s*vee'?s?|hi\s*-?\s*v'?s?|ivy'?s?|target'?s?|menards?'?s?|minards?'?s?|amazon'?s?|grocery|groceries|shopping)/i;
+    /(?:hy\s*-?\s*vee'?s?|hy\s*-?\s*v'?s?|high\s*-?\s*vee'?s?|high\s*-?\s*v'?s?|hi\s*-?\s*vee'?s?|hi\s*-?\s*v'?s?|ivy'?s?|target'?s?|menards?'?s?|minards?'?s?|costco'?s?|grocery|groceries|shopping)/i;
 
   const parseItems = (raw: string) =>
     raw
@@ -1434,7 +1434,7 @@ function isHubContextQuestion(prompt: string): boolean {
       lower
     );
   if (needsWeb) return false;
-  return /\b(weather|forecast|rain|snow|temp|temperature|calendar|schedule|event|events|to-?do|todos|task|tasks|chore|chores|shopping|grocery|groceries|hy-?vee|target|menards|amazon|list|dinner|meal|supper|countdown|disney|puzzle|crossword|connections|bulletin|note|iowa wild|wild|nebraska|huskers|notre dame|buffalo|bills|sabres|kings|ducks|dodgers|reinsvold|bubble hockey)\b/.test(
+  return /\b(weather|forecast|rain|snow|temp|temperature|calendar|schedule|event|events|to-?do|todos|task|tasks|chore|chores|shopping|grocery|groceries|hy-?vee|target|menards|costco|list|dinner|meal|supper|countdown|disney|puzzle|crossword|connections|bulletin|note|iowa wild|wild|nebraska|huskers|notre dame|buffalo|bills|sabres|kings|ducks|dodgers|reinsvold|bubble hockey)\b/.test(
     lower
   );
 }
@@ -1486,7 +1486,7 @@ Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful hos
 When the user asks about live sports, rankings, scores, current news, recent events, or anything needing up-to-date internet info, ALWAYS call the web_search tool first! Never say you don't have internet access.
 When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, pin a note, remember/forget a family fact, or set your name, ALWAYS call the matching tool function immediately.
 IMPORTANT: NEVER call add_todo, add_shopping_items, add_calendar_event, or set_meal when the user is ASKING a question (like "What is on Dad's to-do list?" or "Do we have anything on Hy-Vee?")—just answer directly from LIVE FAMILY CONTEXT!
-Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Amazon, or another store.
+Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Costco, or another store.
 Use the live family context and saved memories below (plus any recent conversation history) to answer follow-up questions accurately.
 
 LIVE FAMILY CONTEXT:
@@ -1570,7 +1570,7 @@ When the user asks about live sports, rankings, scores, current news, or up-to-d
 When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, pin a note, remember/forget a fact, or set your name, ALWAYS call the matching tool function immediately.
 IMPORTANT: NEVER call add_todo, add_shopping_items, add_calendar_event, or set_meal when the user is ASKING a question (like "What is on the to-do list?")—just read the answer from LIVE FAMILY CONTEXT!
 If the user says anything that means goodbye or that they are done talking (such as "goodbye", "see you later", "that's enough for now", "I'm good", "all done", or "thanks, talk later"), call end_conversation with a warm, spontaneous farewell!
-Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Amazon, or another store.
+Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Costco, or another store.
 Use the live family context and saved memories below to answer questions accurately.
 
 LIVE FAMILY CONTEXT:
