@@ -337,7 +337,11 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.documentElement.setAttribute(
       'data-theme',
-      settings.theme_mode === 'starlight' ? 'starlight' : 'storybook'
+      settings.theme_mode === 'starlight'
+        ? 'starlight'
+        : settings.theme_mode === 'christmas'
+        ? 'christmas'
+        : 'storybook'
     );
     document.title = settings.hub_name || 'Family Hub';
   }, [settings.theme_mode, settings.hub_name]);

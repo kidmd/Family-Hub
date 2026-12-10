@@ -39,6 +39,82 @@
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
 }
 
+[data-theme='christmas'] {
+  --bg: #f4efe8;
+  --bg-accent: radial-gradient(circle at 12% 10%, rgba(22, 91, 51, 0.12), transparent 40%),
+    radial-gradient(circle at 88% 14%, rgba(180, 35, 44, 0.1), transparent 38%),
+    radial-gradient(circle at 50% 90%, rgba(200, 149, 46, 0.09), transparent 45%);
+  --surface: #fdfbf7;
+  --surface-alt: #eef2ec;
+  --navy: #163d2c;
+  --navy-soft: #22543e;
+  --gold: #b8292f;
+  --gold-soft: #fae5e5;
+  --blush: #165b33;
+  --blush-soft: #e3efe7;
+  --text: #1c241e;
+  --text-muted: #526356;
+  --border: #c6d6c9;
+  --danger: #b4232c;
+  --success: #165b33;
+  --shadow: 0 6px 24px rgba(22, 61, 44, 0.1);
+}
+
+[data-theme='christmas'] .top-bar {
+  border-bottom: 3px double #b8292f;
+  background: linear-gradient(180deg, #fdfbf7 0%, #f6f2ea 100%);
+}
+
+[data-theme='christmas'] .dock-item.active {
+  background: #b8292f;
+  color: #fff8eb;
+}
+
+[data-theme='christmas'] .newspaper-overlay {
+  background: #132c20;
+  background-image: radial-gradient(circle at 20% 20%, rgba(184, 41, 47, 0.22), transparent 45%),
+    radial-gradient(circle at 80% 80%, rgba(215, 166, 64, 0.16), transparent 45%);
+}
+
+[data-theme='christmas'] .newspaper-sheet {
+  background: #fbf8f1;
+  border: 2px solid #c9b58a;
+  box-shadow: 0 24px 60px rgba(8, 22, 15, 0.55);
+}
+
+[data-theme='christmas'] .newspaper-masthead {
+  border-bottom: 4px double #163d2c;
+}
+
+[data-theme='christmas'] .newspaper-title {
+  color: #8f1d22;
+}
+
+[data-theme='christmas'] .newspaper-section-head {
+  color: #163d2c;
+  border-bottom: 2px solid #b8292f;
+}
+
+[data-theme='christmas'] .newspaper-photo-banner {
+  background: #163d2c;
+  color: #f9e6b3;
+}
+
+[data-theme='christmas'] .newspaper-box {
+  background: #f0f4ef;
+  border: 1.5px solid #bfd1c3;
+}
+
+[data-theme='christmas'] .newspaper-time {
+  background: #163d2c;
+  color: #f9e6b3;
+}
+
+[data-theme='christmas'] .newspaper-quote {
+  border-top: 1px solid #b8292f;
+  color: #163d2c;
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;

@@ -208,13 +208,15 @@ export const ScreensaverOverlay: React.FC<Props> = ({
       ? hubName
       : `The ${hubName} Gazette`;
 
+    const isChristmas = document.documentElement.getAttribute('data-theme') === 'christmas';
+
     return (
       <div className="newspaper-overlay" onClick={onWake}>
         <div className="newspaper-sheet">
           {/* Masthead */}
           <header className="newspaper-masthead">
             <div className="newspaper-meta-bar">
-              <span>VOL. {now.getFullYear()} · DAILY EDITION</span>
+              <span>{isChristmas ? `🎄 VOL. ${now.getFullYear()} · HOLIDAY EDITION` : `VOL. ${now.getFullYear()} · DAILY EDITION`}</span>
               <span>{dateStr.toUpperCase()}</span>
               <span>
                 {weather
@@ -224,7 +226,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
             </div>
             <h1 className="newspaper-title">{mastheadTitle}</h1>
             <div className="newspaper-subbar">
-              <span>✦ All the Family News Fit to Print ✦</span>
+              <span>{isChristmas ? '❄️ All the Family News Fit to Print ❄️' : '✦ All the Family News Fit to Print ✦'}</span>
               <span style={{ fontWeight: 700 }}>{activeTimerLabel ? `${activeTimerLabel} · ${timeStr}` : timeStr}</span>
               <span>Tap Anywhere to Return</span>
             </div>

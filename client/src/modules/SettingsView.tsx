@@ -286,7 +286,7 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             <div className="row">
               <button
                 type="button"
-                className={`pill ${form.theme_mode !== 'starlight' ? 'active' : ''}`}
+                className={`pill ${form.theme_mode !== 'starlight' && form.theme_mode !== 'christmas' ? 'active' : ''}`}
                 onClick={() => saveSettings({ theme_mode: 'storybook' })}
               >
                 ☀️ Warm Storybook (Light)
@@ -297,6 +297,13 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                 onClick={() => saveSettings({ theme_mode: 'starlight' })}
               >
                 🌙 Starlight Navy (Dark)
+              </button>
+              <button
+                type="button"
+                className={`pill ${form.theme_mode === 'christmas' ? 'active' : ''}`}
+                onClick={() => saveSettings({ theme_mode: 'christmas' })}
+              >
+                🎄 Cozy Christmas
               </button>
             </div>
           </label>
