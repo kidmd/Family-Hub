@@ -1,6 +1,19 @@
-import React, { useMemo, useState } from 'react';
-import { BookOpen, Check, ChevronLeft, ChevronRight, Plus, ShoppingCart, Trash2, UtensilsCrossed } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Camera,
+  Check,
+  ChefHat,
+  ChevronLeft,
+  ChevronRight,
+  Link2,
+  Plus,
+  ShoppingCart,
+  Trash2,
+  UtensilsCrossed,
+} from 'lucide-react';
 import { api } from '../api';
+import { CookingModeModal } from '../components/CookingModeModal';
 import { CustomList, Ingredient, MealPlanEntry, Recipe } from '../types';
 
 const GROCERY_CATEGORIES = [
@@ -47,10 +60,15 @@ export const MealsListsView: React.FC<Props> = ({ meals, recipes, lists, isMobil
   const [ingCat, setIngCat] = useState('Produce');
   const [toast, setToast] = useState('');
 
-  // Recipe add form
+  // Recipe add form & AI import / Cooking Mode
   const [recName, setRecName] = useState('');
   const [recNotes, setRecNotes] = useState('');
   const [recIngredientsText, setRecIngredientsText] = useState('');
+  const [recStepsText, setRecStepsText] = useState('');
+  const [recipeUrl, setRecipeUrl] = useState('');
+  const [importingRecipe, setImportingRecipe] = useState(false);
+  const [cookingRecipe, setCookingRecipe] = useState<Recipe | null>(null);
+  const recipePhotoRef = useRef<HTMLInputElement | null>(null);
 
   // Lists state
   const [activeListId, setActiveListId] = useState<number | null>(null);
@@ -112,22 +130,6 @@ export const MealsListsView: React.FC<Props> = ({ meals, recipes, lists, isMobil
   const sendMealToGrocery = async (date: string) => {
     const res = await api.post<{ added: number }>(`/api/meals/${date}/send-to-grocery`);
     flash(`Added ${res.added} ingredient(s) to Hy-Vee Shopping List 🛒`);
-    onRefresh();
-  };
-
-  const addRecipe = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!recName.trim()) return;
-    const ingredients: Ingredient[] = recIngredientsText
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((name) => ({ name, category: 'Other' }));
-    await api.post('/api/recipes', { name: recName.trim(), notes: recNotes.trim(), ingredients });
-    setRecName('');
-    setRecNotes('');
-    setRecIngredientsText('');
-    flash('Saved to Recipe Box!');
     onRefresh();
   };
 
@@ -254,13 +256,40 @@ export const MealsListsView: React.FC<Props> = ({ meals, recipes, lists, isMobil
                         {d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}
                         {isToday ? ' · Today' : ''}
                       </div>
-                      <button
-                        className="btn btn-sm"
-                        style={{ minHeight: 30, padding: '0 10px', fontSize: 12 }}
-                        onClick={() => openMealModal(iso)}
-                      >
-                        {entry ? 'Edit' : '+ Plan'}
-                      </button>
+                      <div className="row" style={{ gap: 6 }}>
+                        {entry && (
+                          <button
+                            className="btn btn-sm btn-gold"
+                            style={{ minHeight: 30, padding: '0 10px', fontSize: 12 }}
+                            onClick={() => {
+                              const matched =
+                                recipes.find((r) => r.id === entry.recipe_id) ||
+                                recipes.find(
+                                  (r) => r.name.toLowerCase() === entry.meal_name.toLowerCase()
+                                );
+                              setCookingRecipe(
+                                matched || {
+                                  id: entry.id,
+                                  name: entry.meal_name,
+                                  notes: entry.notes || '',
+                                  ingredients: entry.ingredients || [],
+                                  tags: '',
+                                }
+                              );
+                            }}
+                            title="Open Cooking Mode"
+                          >
+                            <ChefHat size={13} /> Cook
+                          </button>
+                        )}
+                        <button
+                          className="btn btn-sm"
+                          style={{ minHeight: 30, padding: '0 10px', fontSize: 12 }}
+                          onClick={() => openMealModal(iso)}
+                        >
+                          {entry ? 'Edit' : '+ Plan'}
+                        </button>
+                      </div>
                     </div>
                     {entry ? (
                       <div className="stack" style={{ gap: 4 }}>
@@ -343,25 +372,62 @@ export const MealsListsView: React.FC<Props> = ({ meals, recipes, lists, isMobil
       {subTab === 'recipes' && (
         <div className="grid-2" style={{ alignItems: 'start' }}>
           <div className="stack">
+            {recipes.length === 0 && (
+              <div className="card" style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
+                No recipes saved yet — snap a photo of a recipe card or add one on the right!
+              </div>
+            )}
             {recipes.map((r) => (
-              <div key={r.id} className="card stack" style={{ gap: 8 }}>
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <h3 style={{ margin: 0 }}>{r.name}</h3>
-                  <button
-                    className="btn btn-sm btn-danger"
-                    onClick={async () => {
-                      await api.del(`/api/recipes/${r.id}`);
-                      onRefresh();
-                    }}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+              <div key={r.id} className="card stack" style={{ gap: 10 }}>
+                <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                  <div className="row" style={{ gap: 12, alignItems: 'center', minWidth: 0, flex: 1 }}>
+                    {r.photo_filename && (
+                      <img
+                        src={`/api/recipe-photos/${encodeURIComponent(r.photo_filename)}`}
+                        alt={r.name}
+                        style={{
+                          width: 56,
+                          height: 56,
+                          borderRadius: 10,
+                          objectFit: 'cover',
+                          border: '1.5px solid var(--border)',
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <h3 style={{ margin: 0 }}>{r.name}</h3>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                        {r.ingredients.length} ingredients
+                        {r.steps && r.steps.length > 0 ? ` · ${r.steps.length} steps` : ''}
+                        {r.photo_filename ? ' · 📸 Photo saved' : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                    <button
+                      className="btn btn-sm btn-gold"
+                      onClick={() => setCookingRecipe(r)}
+                      title="Open hands-free Cooking Mode"
+                    >
+                      <ChefHat size={15} /> Cook
+                    </button>
+                    <button
+                      className="btn btn-sm btn-danger"
+                      onClick={async () => {
+                        await api.del(`/api/recipes/${r.id}`);
+                        onRefresh();
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
                 {r.notes && <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{r.notes}</div>}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {r.ingredients.map((i, idx) => (
                     <span key={idx} className="badge">
-                      {i.name}
+                      {i.quantity ? `${i.quantity} ` : ''}{i.name}
                     </span>
                   ))}
                 </div>
@@ -369,31 +435,152 @@ export const MealsListsView: React.FC<Props> = ({ meals, recipes, lists, isMobil
             ))}
           </div>
 
-          <form onSubmit={addRecipe} className="card stack">
-            <h3 style={{ margin: 0 }}>Save New Favorite Meal</h3>
-            <input
-              className="input"
-              placeholder="Meal name (e.g. Chicken Alfredo)..."
-              value={recName}
-              onChange={(e) => setRecName(e.target.value)}
-              required
-            />
-            <input
-              className="input"
-              placeholder="Short notes / prep tips..."
-              value={recNotes}
-              onChange={(e) => setRecNotes(e.target.value)}
-            />
-            <textarea
-              className="textarea"
-              placeholder="Ingredients (one per line)..."
-              value={recIngredientsText}
-              onChange={(e) => setRecIngredientsText(e.target.value)}
-            />
-            <button type="submit" className="btn btn-gold">
-              <Plus size={16} /> Save to Recipe Box
-            </button>
-          </form>
+          <div className="stack">
+            {/* AI Recipe Photo & URL Magic Importer */}
+            <div className="card stack">
+              <div className="card-header" style={{ marginBottom: 0 }}>
+                <h3 className="card-title">📸 AI Recipe Importer</h3>
+              </div>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                Snap a photo of an old recipe card or cookbook page—we&apos;ll save the original
+                photo and extract the ingredients &amp; steps automatically.
+              </p>
+
+              <input
+                ref={recipePhotoRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setImportingRecipe(true);
+                  try {
+                    const dataUrl = await new Promise<string>((resolve, reject) => {
+                      const reader = new FileReader();
+                      reader.onload = () => resolve(String(reader.result || ''));
+                      reader.onerror = reject;
+                      reader.readAsDataURL(file);
+                    });
+                    const created = await api.post<Recipe>('/api/recipes/magic-import', {
+                      imageBase64: dataUrl,
+                      mimeType: file.type || 'image/jpeg',
+                    });
+                    flash(`Imported "${created.name}" with photo!`);
+                    onRefresh();
+                  } catch (err) {
+                    flash(err instanceof Error ? err.message : 'Recipe import failed');
+                  } finally {
+                    setImportingRecipe(false);
+                  }
+                }}
+              />
+
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={importingRecipe}
+                onClick={() => recipePhotoRef.current?.click()}
+              >
+                <Camera size={17} />
+                {importingRecipe ? 'Reading Recipe with AI...' : 'Take / Upload Recipe Photo'}
+              </button>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!recipeUrl.trim() || importingRecipe) return;
+                  setImportingRecipe(true);
+                  try {
+                    const created = await api.post<Recipe>('/api/recipes/magic-import', {
+                      url: recipeUrl.trim(),
+                    });
+                    setRecipeUrl('');
+                    flash(`Imported "${created.name}"!`);
+                    onRefresh();
+                  } catch (err) {
+                    flash(err instanceof Error ? err.message : 'URL import failed');
+                  } finally {
+                    setImportingRecipe(false);
+                  }
+                }}
+                className="row"
+                style={{ gap: 8 }}
+              >
+                <input
+                  className="input"
+                  placeholder="Or paste a recipe website URL..."
+                  value={recipeUrl}
+                  onChange={(e) => setRecipeUrl(e.target.value)}
+                  style={{ flex: 1 }}
+                />
+                <button type="submit" className="btn btn-gold" disabled={importingRecipe}>
+                  <Link2 size={15} /> Import
+                </button>
+              </form>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!recName.trim()) return;
+                const ingredients: Ingredient[] = recIngredientsText
+                  .split('\n')
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                  .map((name) => ({ name, category: 'Other' }));
+                const steps = recStepsText
+                  .split('\n')
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+                await api.post('/api/recipes', {
+                  name: recName.trim(),
+                  notes: recNotes,
+                  ingredients,
+                  steps,
+                });
+                setRecName('');
+                setRecNotes('');
+                setRecIngredientsText('');
+                setRecStepsText('');
+                flash('Recipe saved!');
+                onRefresh();
+              }}
+              className="card stack"
+            >
+              <h3 style={{ margin: 0 }}>Save New Favorite Meal</h3>
+              <input
+                className="input"
+                placeholder="Meal name (e.g. Chicken Alfredo)..."
+                value={recName}
+                onChange={(e) => setRecName(e.target.value)}
+                required
+              />
+              <input
+                className="input"
+                placeholder="Short notes / prep tips..."
+                value={recNotes}
+                onChange={(e) => setRecNotes(e.target.value)}
+              />
+              <textarea
+                className="textarea"
+                placeholder="Ingredients (one per line)..."
+                value={recIngredientsText}
+                onChange={(e) => setRecIngredientsText(e.target.value)}
+              />
+              <textarea
+                className="textarea"
+                placeholder="Cooking steps (one step per line)..."
+                value={recStepsText}
+                onChange={(e) => setRecStepsText(e.target.value)}
+              />
+              <button type="submit" className="btn btn-gold">
+                <Plus size={16} /> Save to Recipe Box
+              </button>
+            </form>
+          </div>
         </div>
       )}
 
@@ -660,6 +847,13 @@ export const MealsListsView: React.FC<Props> = ({ meals, recipes, lists, isMobil
           </form>
         </div>
       )}
+      {/* Full-Screen Hands-Free Kitchen Cooking Mode */}
+      <CookingModeModal
+        recipe={cookingRecipe}
+        lists={lists}
+        onClose={() => setCookingRecipe(null)}
+        onRefresh={onRefresh}
+      />
     </div>
   );
 };

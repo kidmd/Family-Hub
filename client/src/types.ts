@@ -79,6 +79,9 @@ export interface Recipe {
   name: string;
   notes: string;
   ingredients: Ingredient[];
+  steps?: string[];
+  photo_filename?: string;
+  source_url?: string;
   tags: string;
 }
 

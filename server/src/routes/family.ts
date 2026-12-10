@@ -1,8 +1,12 @@
 import { Router } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, doodlesDir } from '../db/database.js';
+import { db, doodlesDir, getSetting } from '../db/database.js';
 import { broadcastHubEvent } from '../services/hubEvents.js';
+import { recordGeminiUsage } from '../services/usageTracker.js';
+
+const RECIPE_PHOTOS_DIR = path.resolve(process.cwd(), 'data', 'recipe-photos');
+fs.mkdirSync(RECIPE_PHOTOS_DIR, { recursive: true });
 
 export const familyRouter = Router();
 
@@ -49,33 +53,267 @@ familyRouter.delete('/todos/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-// --- Recipes (Saved Favorite Meals) ---
+// --- Recipes (Saved Favorite Meals + Cooking Mode) ---
+familyRouter.get('/recipe-photos/:filename', (req, res) => {
+  const safeName = path.basename(String(req.params.filename || ''));
+  if (!safeName) return res.status(400).end();
+  const fullPath = path.join(RECIPE_PHOTOS_DIR, safeName);
+  if (!fs.existsSync(fullPath)) return res.status(404).end();
+  res.sendFile(fullPath);
+});
+
 familyRouter.get('/recipes', (_req, res) => {
   const rows = db.prepare('SELECT * FROM recipes ORDER BY name ASC').all() as {
     id: number;
     name: string;
     notes: string;
     ingredients_json: string;
+    steps_json?: string;
+    photo_filename?: string;
+    source_url?: string;
     tags: string;
   }[];
   res.json(
     rows.map((r) => ({
       ...r,
       ingredients: safeParseJson(r.ingredients_json, []),
+      steps: safeParseJson(r.steps_json || '[]', []),
+      photo_filename: r.photo_filename || '',
+      source_url: r.source_url || '',
     }))
   );
 });
 
 familyRouter.post('/recipes', (req, res) => {
-  const { name, notes = '', ingredients = [], tags = '' } = req.body;
+  const { name, notes = '', ingredients = [], steps = [], photo_filename = '', source_url = '', tags = '' } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'Recipe name is required' });
   const info = db
-    .prepare('INSERT INTO recipes (name, notes, ingredients_json, tags) VALUES (?, ?, ?, ?)')
-    .run(name.trim(), notes, JSON.stringify(ingredients), tags);
+    .prepare(
+      'INSERT INTO recipes (name, notes, ingredients_json, steps_json, photo_filename, source_url, tags) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(
+      name.trim(),
+      notes,
+      JSON.stringify(ingredients),
+      JSON.stringify(Array.isArray(steps) ? steps : []),
+      String(photo_filename || ''),
+      String(source_url || ''),
+      tags
+    );
   const created = db.prepare('SELECT * FROM recipes WHERE id = ?').get(info.lastInsertRowid) as {
     ingredients_json: string;
+    steps_json?: string;
   };
-  res.status(201).json({ ...created, ingredients: safeParseJson(created.ingredients_json, []) });
+  res.status(201).json({
+    ...created,
+    ingredients: safeParseJson(created.ingredients_json, []),
+    steps: safeParseJson(created.steps_json || '[]', []),
+  });
+});
+
+familyRouter.put('/recipes/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const { name, notes, ingredients, steps, tags } = req.body;
+  const existing = db.prepare('SELECT * FROM recipes WHERE id = ?').get(id) as
+    | {
+        id: number;
+        name: string;
+        notes: string;
+        ingredients_json: string;
+        steps_json?: string;
+        tags: string;
+      }
+    | undefined;
+  if (!existing) return res.status(404).json({ error: 'Recipe not found' });
+
+  db.prepare(
+    'UPDATE recipes SET name = ?, notes = ?, ingredients_json = ?, steps_json = ?, tags = ? WHERE id = ?'
+  ).run(
+    name !== undefined ? String(name).trim() : existing.name,
+    notes !== undefined ? String(notes) : existing.notes,
+    ingredients !== undefined ? JSON.stringify(ingredients) : existing.ingredients_json,
+    steps !== undefined ? JSON.stringify(steps) : existing.steps_json || '[]',
+    tags !== undefined ? String(tags) : existing.tags,
+    id
+  );
+  const updated = db.prepare('SELECT * FROM recipes WHERE id = ?').get(id) as {
+    ingredients_json: string;
+    steps_json?: string;
+  };
+  res.json({
+    ...updated,
+    ingredients: safeParseJson(updated.ingredients_json, []),
+    steps: safeParseJson(updated.steps_json || '[]', []),
+  });
+});
+
+familyRouter.post('/recipes/magic-import', async (req, res) => {
+  try {
+    const apiKey = getSetting('gemini_api_key', '').trim();
+    if (!apiKey) {
+      return res.status(400).json({ error: 'Please add your Google Gemini API key in Settings first.' });
+    }
+    const model = getSetting('gemini_model', 'gemini-flash-lite-latest').trim() || 'gemini-flash-lite-latest';
+
+    const imageBase64 = String(req.body?.imageBase64 || '').trim();
+    const mimeType = String(req.body?.mimeType || 'image/jpeg').trim();
+    const url = String(req.body?.url || '').trim();
+    const text = String(req.body?.text || '').trim();
+
+    if (!imageBase64 && !url && !text) {
+      return res.status(400).json({ error: 'Provide a recipe photo, website URL, or recipe text.' });
+    }
+
+    // 1. Save uploaded recipe card / cookbook photo permanently to data/recipe-photos/
+    let savedPhotoFilename = '';
+    if (imageBase64) {
+      const ext = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg';
+      savedPhotoFilename = `recipe_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+      const cleanB64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+      fs.writeFileSync(path.join(RECIPE_PHOTOS_DIR, savedPhotoFilename), Buffer.from(cleanB64, 'base64'));
+    }
+
+    // 2. Fetch webpage content if URL was provided
+    let urlContext = '';
+    if (url) {
+      try {
+        const pageRes = await fetch(url, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; FamilyHub/1.0)' },
+          signal: AbortSignal.timeout(10000),
+        });
+        const html = await pageRes.text();
+        // Prefer JSON-LD Recipe blocks if present, otherwise clean visible text
+        const ldMatches = [...html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)]
+          .map((m) => m[1])
+          .join('\n');
+        const stripped = html
+          .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+          .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        urlContext = (ldMatches ? `JSON-LD:\n${ldMatches.slice(0, 12000)}\n\nPAGE TEXT:\n` : '') + stripped.slice(0, 12000);
+      } catch (err) {
+        return res.status(400).json({
+          error: `Could not fetch recipe URL: ${err instanceof Error ? err.message : 'Network error'}`,
+        });
+      }
+    }
+
+    const prompt = `Extract a complete, clean kitchen recipe from the provided ${
+      imageBase64 ? 'photo of a recipe card/cookbook page' : url ? 'recipe webpage' : 'recipe text'
+    }.
+Return ONLY valid JSON matching this exact shape:
+{
+  "name": "Recipe Title",
+  "tags": "comma-separated tags like Dinner, Chicken, Quick, Family Favorite",
+  "notes": "Short 1-2 sentence summary, prep/cook time, oven temp, or helpful tips",
+  "ingredients": [
+    { "name": "chicken breast", "quantity": "2 lbs", "category": "Meat & Deli" }
+  ],
+  "steps": [
+    "Preheat oven to 375°F and grease a 9x13 baking dish.",
+    "Season chicken and bake for 25 minutes until internal temp reaches 165°F."
+  ]
+}
+For ingredient category use ONLY one of: Produce, Dairy, Meat & Deli, Bakery, Pantry, Frozen, Household, Other.
+Keep steps clear, numbered-ready instructions in the right cooking order, preserving all temperatures and times.`;
+
+    const parts: Record<string, unknown>[] = [{ text: prompt }];
+    if (imageBase64) {
+      const cleanB64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+      parts.push({ inline_data: { mime_type: mimeType, data: cleanB64 } });
+    }
+    if (urlContext) parts.push({ text: urlContext });
+    if (text) parts.push({ text });
+
+    const gemRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            temperature: 0.2,
+            responseMimeType: 'application/json',
+          },
+        }),
+        signal: AbortSignal.timeout(25000),
+      }
+    );
+
+    if (!gemRes.ok) {
+      const errText = await gemRes.text();
+      return res.status(500).json({ error: `Gemini error (${gemRes.status}): ${errText.slice(0, 220)}` });
+    }
+
+    const gemJson = (await gemRes.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+    };
+    recordGeminiUsage({
+      inputTokens: gemJson.usageMetadata?.promptTokenCount || 0,
+      outputTokens: gemJson.usageMetadata?.candidatesTokenCount || 0,
+      usedSearch: false,
+    });
+
+    const rawText = gemJson.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parsed = JSON.parse(rawText.replace(/^```json\s*|\s*```$/g, '').trim()) as {
+      name?: string;
+      tags?: string;
+      notes?: string;
+      ingredients?: { name: string; quantity?: string; category?: string }[];
+      steps?: string[];
+    };
+
+    const recipeName = String(parsed.name || 'Imported Recipe').trim();
+    const ingredients = Array.isArray(parsed.ingredients)
+      ? parsed.ingredients
+          .filter((i) => i && i.name)
+          .map((i) => ({
+            name: String(i.name).trim(),
+            quantity: String(i.quantity || '').trim(),
+            category: String(i.category || 'Other').trim(),
+          }))
+      : [];
+    const steps = Array.isArray(parsed.steps)
+      ? parsed.steps.map((s) => String(s).trim()).filter(Boolean)
+      : [];
+
+    const info = db
+      .prepare(
+        'INSERT INTO recipes (name, notes, ingredients_json, steps_json, photo_filename, source_url, tags) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      )
+      .run(
+        recipeName,
+        String(parsed.notes || '').trim(),
+        JSON.stringify(ingredients),
+        JSON.stringify(steps),
+        savedPhotoFilename,
+        url,
+        String(parsed.tags || '').trim()
+      );
+
+    const created = db.prepare('SELECT * FROM recipes WHERE id = ?').get(info.lastInsertRowid) as {
+      id: number;
+      name: string;
+      notes: string;
+      ingredients_json: string;
+      steps_json: string;
+      photo_filename: string;
+      source_url: string;
+      tags: string;
+    };
+
+    res.status(201).json({
+      ...created,
+      ingredients: safeParseJson(created.ingredients_json, []),
+      steps: safeParseJson(created.steps_json, []),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Recipe import failed' });
+  }
 });
 
 familyRouter.delete('/recipes/:id', (req, res) => {

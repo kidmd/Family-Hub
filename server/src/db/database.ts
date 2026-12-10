@@ -293,6 +293,24 @@ export function initDatabase() {
     // column already exists
   }
 
+  try {
+    db.exec("ALTER TABLE recipes ADD COLUMN steps_json TEXT NOT NULL DEFAULT '[]'");
+  } catch {
+    // column already exists
+  }
+
+  try {
+    db.exec("ALTER TABLE recipes ADD COLUMN photo_filename TEXT DEFAULT ''");
+  } catch {
+    // column already exists
+  }
+
+  try {
+    db.exec("ALTER TABLE recipes ADD COLUMN source_url TEXT DEFAULT ''");
+  } catch {
+    // column already exists
+  }
+
   seedDefaults();
 }
 
