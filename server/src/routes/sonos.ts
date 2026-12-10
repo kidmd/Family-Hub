@@ -4,9 +4,18 @@ import {
   getSonosStatus,
   groupRooms,
   playSonosFavorite,
+  playSpotifyUri,
   setRoomVolume,
   ungroupRoom,
 } from '../services/sonos.js';
+import {
+  disconnectSpotify,
+  getSpotifyAuthUrl,
+  getSpotifyLibrary,
+  getSpotifyStatus,
+  handleSpotifyCallback,
+  searchSpotify,
+} from '../services/spotify.js';
 
 export const sonosRouter = Router();
 
@@ -78,5 +87,73 @@ sonosRouter.post('/sonos/play-favorite', async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to start Sonos favorite' });
+  }
+});
+
+sonosRouter.post('/sonos/play-spotify', async (req, res) => {
+  try {
+    const coordinatorIp = String(req.body?.coordinatorIp || '').trim();
+    const spotifyUri = String(req.body?.spotifyUri || '').trim();
+    const title = String(req.body?.title || '').trim();
+    const roomIps = Array.isArray(req.body?.roomIps) ? req.body.roomIps.map(String) : undefined;
+    if (!coordinatorIp || !spotifyUri) {
+      return res.status(400).json({ error: 'coordinatorIp and spotifyUri are required' });
+    }
+    await playSpotifyUri({ coordinatorIp, spotifyUri, title, roomIps });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to play Spotify item' });
+  }
+});
+
+// --- Spotify OAuth, Search & Library ---
+function getReqOrigin(req: { protocol: string; get: (h: string) => string | undefined }): string {
+  const host = req.get('host') || 'localhost:3000';
+  return `${req.protocol}://${host}`;
+}
+
+sonosRouter.get('/spotify/status', (req, res) => {
+  res.json(getSpotifyStatus(getReqOrigin(req)));
+});
+
+sonosRouter.get('/spotify/auth-url', (req, res) => {
+  try {
+    res.json({ url: getSpotifyAuthUrl(getReqOrigin(req)) });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Spotify not configured' });
+  }
+});
+
+sonosRouter.get('/spotify/callback', async (req, res) => {
+  try {
+    const code = String(req.query.code || '').trim();
+    if (!code) return res.status(400).send('Missing Spotify authorization code.');
+    await handleSpotifyCallback(code, getReqOrigin(req));
+    res.redirect('/?tab=settings&spotify=connected');
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Spotify connection failed';
+    res.status(500).send(`Spotify OAuth failed: ${msg}`);
+  }
+});
+
+sonosRouter.post('/spotify/disconnect', (_req, res) => {
+  disconnectSpotify();
+  res.json({ ok: true });
+});
+
+sonosRouter.get('/spotify/search', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    res.json(await searchSpotify(q));
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Spotify search failed' });
+  }
+});
+
+sonosRouter.get('/spotify/library', async (_req, res) => {
+  try {
+    res.json(await getSpotifyLibrary());
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Spotify library failed' });
   }
 });

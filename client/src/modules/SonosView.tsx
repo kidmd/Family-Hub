@@ -44,7 +44,17 @@ interface SonosFavorite {
   serviceLabel: string;
 }
 
+interface SpotifyItem {
+  id: string;
+  kind: 'track' | 'album' | 'playlist';
+  title: string;
+  subtitle: string;
+  uri: string;
+  imageUrl: string;
+}
+
 type TargetMode = 'everywhere' | string;
+type BrowseTab = 'favorites' | 'library' | 'search';
 
 function cleanTrackDisplay(val?: string): string {
   const s = (val || '').trim();
@@ -65,6 +75,21 @@ export function SonosView() {
   const [target, setTarget] = useState<TargetMode>('everywhere');
   const [searchQuery, setSearchQuery] = useState('');
   const [serviceFilter, setServiceFilter] = useState<'all' | 'spotify'>('all');
+  const [browseTab, setBrowseTab] = useState<BrowseTab>('favorites');
+  const [spotifyConnected, setSpotifyConnected] = useState(false);
+  const [spotifySearchQuery, setSpotifySearchQuery] = useState('');
+  const [spotifySearching, setSpotifySearching] = useState(false);
+  const [spotifyResults, setSpotifyResults] = useState<{
+    tracks: SpotifyItem[];
+    playlists: SpotifyItem[];
+    albums: SpotifyItem[];
+  } | null>(null);
+  const [spotifyLibrary, setSpotifyLibrary] = useState<{
+    playlists: SpotifyItem[];
+    albums: SpotifyItem[];
+    likedTracks: SpotifyItem[];
+  } | null>(null);
+  const [loadingLibrary, setLoadingLibrary] = useState(false);
   const [localVolumes, setLocalVolumes] = useState<Record<string, number>>({});
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -100,11 +125,90 @@ export function SonosView() {
 
   useEffect(() => {
     fetchStatus(false);
+    fetch('/api/spotify/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setSpotifyConnected(Boolean(d.connected));
+      })
+      .catch(() => {});
     const id = window.setInterval(() => {
       fetchStatus(false);
     }, 5000);
     return () => window.clearInterval(id);
   }, [fetchStatus]);
+
+  const loadSpotifyLibrary = useCallback(async () => {
+    if (!spotifyConnected) return;
+    setLoadingLibrary(true);
+    try {
+      const res = await fetch('/api/spotify/library');
+      if (!res.ok) throw new Error('Failed to load Spotify library');
+      setSpotifyLibrary(await res.json());
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Spotify library error');
+    } finally {
+      setLoadingLibrary(false);
+    }
+  }, [spotifyConnected]);
+
+  useEffect(() => {
+    if (browseTab === 'library' && spotifyConnected && !spotifyLibrary) {
+      loadSpotifyLibrary();
+    }
+  }, [browseTab, spotifyConnected, spotifyLibrary, loadSpotifyLibrary]);
+
+  const handleSpotifySearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = spotifySearchQuery.trim();
+    if (!q) return;
+    setSpotifySearching(true);
+    try {
+      const res = await fetch(`/api/spotify/search?q=${encodeURIComponent(q)}`);
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || 'Spotify search failed');
+      }
+      setSpotifyResults(await res.json());
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Spotify search failed');
+    } finally {
+      setSpotifySearching(false);
+    }
+  };
+
+  const handlePlaySpotifyItem = async (item: SpotifyItem) => {
+    if (!activeRoom) {
+      showToast('err', 'No Sonos speaker selected');
+      return;
+    }
+    setBusyKey(`sp-${item.id}`);
+    try {
+      const coordinatorIp =
+        target === 'everywhere' ? rooms[0]?.ip || activeRoom.coordinatorIp : activeRoom.coordinatorIp;
+      const roomIps = target === 'everywhere' ? rooms.map((r) => r.ip) : undefined;
+      const res = await fetch('/api/sonos/play-spotify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          coordinatorIp,
+          spotifyUri: item.uri,
+          title: item.title,
+          roomIps,
+        }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || 'Failed to play Spotify item');
+      }
+      const targetLabel = target === 'everywhere' ? 'Everywhere' : activeRoom.name;
+      showToast('ok', `Playing "${item.title}" on ${targetLabel}`);
+      await fetchStatus(false);
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Could not play Spotify item');
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   const activeRoom = useMemo(() => {
     if (rooms.length === 0) return null;
@@ -926,160 +1030,356 @@ export function SonosView() {
               <div>
                 <h3 className="card-title">
                   <Music size={18} style={{ color: 'var(--gold)' }} />
-                  Spotify &amp; Sonos Favorites
+                  Spotify &amp; Sonos
                 </h3>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                  Tap to play on{' '}
+                  Tap any item to play on{' '}
                   <strong>
                     {target === 'everywhere' ? 'Everywhere' : activeRoom?.name || 'selected room'}
                   </strong>
                 </div>
               </div>
 
-              <div className="row" style={{ gap: 6 }}>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                 <button
-                  className={`pill ${serviceFilter === 'all' ? 'active' : ''}`}
-                  onClick={() => setServiceFilter('all')}
+                  className={`pill ${browseTab === 'favorites' ? 'active' : ''}`}
+                  onClick={() => setBrowseTab('favorites')}
                   style={{ padding: '5px 12px', fontSize: 12 }}
                 >
-                  All ({favorites.length})
+                  Sonos Favorites ({favorites.length})
                 </button>
                 <button
-                  className={`pill ${serviceFilter === 'spotify' ? 'active' : ''}`}
-                  onClick={() => setServiceFilter('spotify')}
+                  className={`pill ${browseTab === 'library' ? 'active' : ''}`}
+                  onClick={() => setBrowseTab('library')}
                   style={{ padding: '5px 12px', fontSize: 12 }}
                 >
-                  Spotify
+                  My Library
+                </button>
+                <button
+                  className={`pill ${browseTab === 'search' ? 'active' : ''}`}
+                  onClick={() => setBrowseTab('search')}
+                  style={{ padding: '5px 12px', fontSize: 12 }}
+                >
+                  <Search size={12} /> Search Spotify
                 </button>
               </div>
             </div>
 
-            <div style={{ position: 'relative', marginBottom: 14 }}>
-              <Search
-                size={16}
-                style={{
-                  position: 'absolute',
-                  left: 14,
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  color: 'var(--text-muted)',
-                }}
-              />
-              <input
-                type="text"
-                className="input"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search favorites, playlists, stations..."
-                style={{ paddingLeft: 40 }}
-              />
-            </div>
-
-            {filteredFavorites.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '42px 16px', color: 'var(--text-muted)' }}>
-                <Music size={32} style={{ opacity: 0.5, marginBottom: 8 }} />
-                <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)' }}>
-                  {favorites.length === 0
-                    ? 'No Sonos Favorites found yet'
-                    : 'No favorites match your search'}
-                </div>
-                <div style={{ fontSize: 13, marginTop: 4 }}>
-                  Save any Spotify playlist or radio station to <strong>Sonos Favorites</strong> in
-                  the Sonos app and it will appear here automatically.
-                </div>
-              </div>
-            ) : (
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
-                  gap: 10,
-                  maxHeight: 540,
-                  overflowY: 'auto',
-                  paddingRight: 2,
-                }}
-              >
-                {filteredFavorites.map((fav) => {
-                  const isSpotify = fav.serviceLabel.toLowerCase().includes('spotify');
-                  const isStarting = busyKey === `fav-${fav.id}`;
-
-                  return (
-                    <button
-                      key={fav.id}
-                      onClick={() => handlePlayFavorite(fav)}
-                      disabled={busyKey !== null}
+            {browseTab === 'favorites' && (
+              <>
+                <div className="row" style={{ gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+                  <div style={{ position: 'relative', flex: 1, minWidth: 180 }}>
+                    <Search
+                      size={16}
                       style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 12,
-                        padding: 10,
-                        borderRadius: 14,
-                        border: '1.5px solid var(--border)',
-                        background: 'var(--surface-alt)',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        transition: 'transform 0.15s, border-color 0.15s',
+                        position: 'absolute',
+                        left: 14,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        color: 'var(--text-muted)',
                       }}
-                    >
-                      <div
-                        style={{
-                          width: 52,
-                          height: 52,
-                          borderRadius: 10,
-                          overflow: 'hidden',
-                          flexShrink: 0,
-                          background: 'var(--surface)',
-                          border: '1px solid var(--border)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        {fav.albumArtUrl ? (
-                          <img
-                            src={fav.albumArtUrl}
-                            alt={fav.title}
-                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                          />
-                        ) : isStarting ? (
-                          <RefreshCw size={18} style={{ color: 'var(--gold)' }} />
-                        ) : (
-                          <Play size={18} style={{ color: 'var(--gold)' }} fill="currentColor" />
-                        )}
-                      </div>
+                    />
+                    <input
+                      type="text"
+                      className="input"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Filter favorites, playlists, stations..."
+                      style={{ paddingLeft: 40 }}
+                    />
+                  </div>
+                  <button
+                    className={`pill ${serviceFilter === 'all' ? 'active' : ''}`}
+                    onClick={() => setServiceFilter('all')}
+                    style={{ padding: '6px 12px', fontSize: 12 }}
+                  >
+                    All
+                  </button>
+                  <button
+                    className={`pill ${serviceFilter === 'spotify' ? 'active' : ''}`}
+                    onClick={() => setServiceFilter('spotify')}
+                    style={{ padding: '6px 12px', fontSize: 12 }}
+                  >
+                    Spotify
+                  </button>
+                </div>
 
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div
+                {filteredFavorites.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '42px 16px', color: 'var(--text-muted)' }}>
+                    <Music size={32} style={{ opacity: 0.5, marginBottom: 8 }} />
+                    <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)' }}>
+                      {favorites.length === 0
+                        ? 'No Sonos Favorites found yet'
+                        : 'No favorites match your search'}
+                    </div>
+                    <div style={{ fontSize: 13, marginTop: 4 }}>
+                      Save any Spotify playlist or radio station to <strong>Sonos Favorites</strong> in
+                      the Sonos app, or connect Spotify in Settings to search everything directly.
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                      gap: 10,
+                      maxHeight: 540,
+                      overflowY: 'auto',
+                      paddingRight: 2,
+                    }}
+                  >
+                    {filteredFavorites.map((fav) => {
+                      const isSpotify = fav.serviceLabel.toLowerCase().includes('spotify');
+                      const isStarting = busyKey === `fav-${fav.id}`;
+
+                      return (
+                        <button
+                          key={fav.id}
+                          onClick={() => handlePlayFavorite(fav)}
+                          disabled={busyKey !== null}
                           style={{
-                            fontSize: 14,
-                            fontWeight: 700,
-                            color: 'var(--text)',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 12,
+                            padding: 10,
+                            borderRadius: 14,
+                            border: '1.5px solid var(--border)',
+                            background: 'var(--surface-alt)',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            transition: 'transform 0.15s, border-color 0.15s',
                           }}
                         >
-                          {fav.title}
+                          <div
+                            style={{
+                              width: 52,
+                              height: 52,
+                              borderRadius: 10,
+                              overflow: 'hidden',
+                              flexShrink: 0,
+                              background: 'var(--surface)',
+                              border: '1px solid var(--border)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            {fav.albumArtUrl ? (
+                              <img
+                                src={fav.albumArtUrl}
+                                alt={fav.title}
+                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                              />
+                            ) : isStarting ? (
+                              <RefreshCw size={18} style={{ color: 'var(--gold)' }} />
+                            ) : (
+                              <Play size={18} style={{ color: 'var(--gold)' }} fill="currentColor" />
+                            )}
+                          </div>
+
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div
+                              style={{
+                                fontSize: 14,
+                                fontWeight: 700,
+                                color: 'var(--text)',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {fav.title}
+                            </div>
+                            <span
+                              className="badge"
+                              style={{
+                                marginTop: 4,
+                                fontSize: 10,
+                                padding: '2px 8px',
+                                background: isSpotify
+                                  ? 'rgba(39, 103, 73, 0.14)'
+                                  : 'var(--gold-soft)',
+                                color: isSpotify ? 'var(--success)' : 'var(--text)',
+                              }}
+                            >
+                              {fav.serviceLabel}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+
+            {browseTab === 'library' && (
+              !spotifyConnected ? (
+                <div style={{ textAlign: 'center', padding: '42px 16px', color: 'var(--text-muted)' }}>
+                  <Music size={34} style={{ color: 'var(--gold)', marginBottom: 8 }} />
+                  <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)' }}>
+                    Connect Spotify in Settings
+                  </div>
+                  <div style={{ fontSize: 13, marginTop: 4 }}>
+                    Go to <strong>Settings → Spotify Direct Search &amp; Library</strong> to link your
+                    Spotify account and browse all your playlists, albums, and liked songs here.
+                  </div>
+                </div>
+              ) : loadingLibrary ? (
+                <div style={{ textAlign: 'center', padding: '42px 16px', color: 'var(--text-muted)' }}>
+                  <RefreshCw size={26} style={{ color: 'var(--gold)', marginBottom: 8 }} />
+                  <div>Loading your Spotify library...</div>
+                </div>
+              ) : (
+                <div className="stack" style={{ maxHeight: 560, overflowY: 'auto', gap: 16 }}>
+                  {[
+                    { heading: 'Your Playlists', items: spotifyLibrary?.playlists || [] },
+                    { heading: 'Saved Albums', items: spotifyLibrary?.albums || [] },
+                    { heading: 'Liked Songs', items: spotifyLibrary?.likedTracks || [] },
+                  ].map((section) =>
+                    section.items.length > 0 ? (
+                      <div key={section.heading}>
+                        <div style={{ fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 8 }}>
+                          {section.heading} ({section.items.length})
                         </div>
-                        <span
-                          className="badge"
-                          style={{
-                            marginTop: 4,
-                            fontSize: 10,
-                            padding: '2px 8px',
-                            background: isSpotify
-                              ? 'rgba(39, 103, 73, 0.14)'
-                              : 'var(--gold-soft)',
-                            color: isSpotify ? 'var(--success)' : 'var(--text)',
-                          }}
-                        >
-                          {fav.serviceLabel}
-                        </span>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 8 }}>
+                          {section.items.map((item) => (
+                            <button
+                              key={`${item.kind}-${item.id}`}
+                              onClick={() => handlePlaySpotifyItem(item)}
+                              disabled={busyKey !== null}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 10,
+                                padding: 8,
+                                borderRadius: 12,
+                                border: '1.5px solid var(--border)',
+                                background: 'var(--surface-alt)',
+                                textAlign: 'left',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <div style={{ width: 46, height: 46, borderRadius: 8, overflow: 'hidden', flexShrink: 0, background: 'var(--surface)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                {item.imageUrl ? (
+                                  <img src={item.imageUrl} alt={item.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                ) : (
+                                  <Play size={16} style={{ color: 'var(--gold)' }} fill="currentColor" />
+                                )}
+                              </div>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  {item.title}
+                                </div>
+                                <div style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  {item.subtitle}
+                                </div>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
                       </div>
+                    ) : null
+                  )}
+                </div>
+              )
+            )}
+
+            {browseTab === 'search' && (
+              !spotifyConnected ? (
+                <div style={{ textAlign: 'center', padding: '42px 16px', color: 'var(--text-muted)' }}>
+                  <Search size={34} style={{ color: 'var(--gold)', marginBottom: 8 }} />
+                  <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)' }}>
+                    Connect Spotify in Settings
+                  </div>
+                  <div style={{ fontSize: 13, marginTop: 4 }}>
+                    Go to <strong>Settings → Spotify Direct Search &amp; Library</strong> to search
+                    any song, artist, album, or playlist on Spotify!
+                  </div>
+                </div>
+              ) : (
+                <div className="stack" style={{ gap: 14 }}>
+                  <form onSubmit={handleSpotifySearch} className="row" style={{ gap: 8 }}>
+                    <div style={{ position: 'relative', flex: 1 }}>
+                      <Search
+                        size={16}
+                        style={{
+                          position: 'absolute',
+                          left: 14,
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          color: 'var(--text-muted)',
+                        }}
+                      />
+                      <input
+                        type="text"
+                        className="input"
+                        value={spotifySearchQuery}
+                        onChange={(e) => setSpotifySearchQuery(e.target.value)}
+                        placeholder="Search any song, artist, album, or playlist on Spotify..."
+                        style={{ paddingLeft: 40 }}
+                      />
+                    </div>
+                    <button type="submit" className="btn btn-gold" disabled={spotifySearching}>
+                      {spotifySearching ? 'Searching...' : 'Search'}
                     </button>
-                  );
-                })}
-              </div>
+                  </form>
+
+                  {spotifyResults && (
+                    <div className="stack" style={{ maxHeight: 500, overflowY: 'auto', gap: 14 }}>
+                      {[
+                        { heading: 'Songs', items: spotifyResults.tracks },
+                        { heading: 'Playlists', items: spotifyResults.playlists },
+                        { heading: 'Albums', items: spotifyResults.albums },
+                      ].map((section) =>
+                        section.items.length > 0 ? (
+                          <div key={section.heading}>
+                            <div style={{ fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: 8 }}>
+                              {section.heading}
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 8 }}>
+                              {section.items.map((item) => (
+                                <button
+                                  key={`${item.kind}-${item.id}`}
+                                  onClick={() => handlePlaySpotifyItem(item)}
+                                  disabled={busyKey !== null}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 10,
+                                    padding: 8,
+                                    borderRadius: 12,
+                                    border: '1.5px solid var(--border)',
+                                    background: 'var(--surface-alt)',
+                                    textAlign: 'left',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <div style={{ width: 46, height: 46, borderRadius: 8, overflow: 'hidden', flexShrink: 0, background: 'var(--surface)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                    {item.imageUrl ? (
+                                      <img src={item.imageUrl} alt={item.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    ) : (
+                                      <Play size={16} style={{ color: 'var(--gold)' }} fill="currentColor" />
+                                    )}
+                                  </div>
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                      {item.title}
+                                    </div>
+                                    <div style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                      {item.subtitle}
+                                    </div>
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
             )}
           </div>
         </div>

@@ -542,9 +542,9 @@ export async function playSonosFavorite(opts: {
   }
 
   const coord = devices.find((d) => d.ip === opts.coordinatorIp);
-  const isContainer = /^(x-rincon-cpcontainer:|x-rincon-playlist:)/i.test(opts.uri);
+  const useQueue = /^(x-rincon-cpcontainer:|x-rincon-playlist:|x-sonos-spotify:)/i.test(opts.uri);
 
-  if (isContainer && coord) {
+  if (useQueue && coord) {
     // Playlists/albums (including Spotify playlists) must be queued and played from x-rincon-queue
     await soapCall(
       opts.coordinatorIp,
@@ -594,4 +594,73 @@ export async function playSonosFavorite(opts: {
     'Play',
     '<InstanceID>0</InstanceID><Speed>1</Speed>'
   );
+}
+
+let cachedSpotifySn: string | null = null;
+
+async function detectSpotifySn(seedIp: string): Promise<string> {
+  if (cachedSpotifySn) return cachedSpotifySn;
+  try {
+    const favs = await getSonosFavorites(seedIp);
+    for (const f of favs) {
+      if (/spotify/i.test(f.uri)) {
+        const m = f.uri.match(/[?&]sn=(\d+)/i);
+        if (m) {
+          cachedSpotifySn = m[1];
+          return cachedSpotifySn;
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return '1';
+}
+
+export async function playSpotifyUri(opts: {
+  coordinatorIp: string;
+  spotifyUri: string;
+  title?: string;
+  roomIps?: string[];
+}): Promise<void> {
+  const sn = await detectSpotifySn(opts.coordinatorIp);
+  const cleanTitle = xmlEscape(opts.title || 'Spotify');
+  const m = opts.spotifyUri.match(/^spotify:(track|album|playlist):([A-Za-z0-9]+)$/);
+  if (!m) {
+    throw new Error(`Unsupported Spotify URI: ${opts.spotifyUri}`);
+  }
+  const kind = m[1];
+  const id = m[2];
+  const encodedPath = encodeURIComponent(`spotify:${kind}:${id}`);
+
+  let sonosUri = '';
+  let didlId = '';
+  let parentId = '';
+  let upnpClass = '';
+
+  if (kind === 'track') {
+    sonosUri = `x-sonos-spotify:${encodedPath}?sid=12&flags=8224&sn=${sn}`;
+    didlId = `00032020${encodedPath}`;
+    parentId = '00020000spotify';
+    upnpClass = 'object.item.audioItem.musicTrack';
+  } else if (kind === 'album') {
+    sonosUri = `x-rincon-cpcontainer:1004206c${encodedPath}?sid=12&flags=8300&sn=${sn}`;
+    didlId = `1004206c${encodedPath}`;
+    parentId = '10052064spotify';
+    upnpClass = 'object.container.album.musicAlbum';
+  } else {
+    sonosUri = `x-rincon-cpcontainer:1006206c${encodedPath}?sid=12&flags=8300&sn=${sn}`;
+    didlId = `1006206c${encodedPath}`;
+    parentId = '10082064spotify';
+    upnpClass = 'object.container.playlistContainer';
+  }
+
+  const metadata = `<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"><item id="${didlId}" parentID="${parentId}" restricted="true"><dc:title>${cleanTitle}</dc:title><upnp:class>${upnpClass}</upnp:class><desc id="cdudn" nameSpace="urn:schemas-rinconnetworks-com:metadata-1-0/">SA_RINCON3079_X_#Svc3079-0-Token</desc></item></DIDL-Lite>`;
+
+  await playSonosFavorite({
+    coordinatorIp: opts.coordinatorIp,
+    uri: sonosUri,
+    metadata,
+    roomIps: opts.roomIps,
+  });
 }

@@ -94,6 +94,15 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
     estimatedTotalUsd: number;
   } | null>(null);
 
+  // Spotify Direct OAuth
+  const [spotifyStatus, setSpotifyStatus] = useState<{
+    configured: boolean;
+    connected: boolean;
+    userName: string;
+    redirectUri: string;
+  } | null>(null);
+  const [spotifyMsg, setSpotifyMsg] = useState('');
+
   // Saved Assistant Memories
   const [memories, setMemories] = useState<{ id: number; fact: string; created_at: string }[]>([]);
   const [newMemoryFact, setNewMemoryFact] = useState('');
@@ -109,6 +118,10 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
 
   const loadUsageSummary = () => {
     api.get<typeof usageSummary>('/api/assistant/usage').then(setUsageSummary).catch(() => {});
+  };
+
+  const loadSpotifyStatus = () => {
+    api.get<NonNullable<typeof spotifyStatus>>('/api/spotify/status').then(setSpotifyStatus).catch(() => {});
   };
 
   const loadCloudVoices = () => {
@@ -136,6 +149,7 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
       return () => window.speechSynthesis.removeEventListener?.('voiceschanged', loadVoices);
     }
     loadCloudVoices();
+    loadSpotifyStatus();
   }, []);
 
   useEffect(() => {
@@ -845,6 +859,79 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             </div>
           )}
         </div>
+      </div>
+
+      {/* Spotify Direct Search & Library */}
+      <div className="card stack">
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h3 className="card-title">🎵 Spotify Direct Search &amp; Library</h3>
+          {spotifyStatus?.connected ? (
+            <span className="badge" style={{ background: 'rgba(21,128,61,0.14)', color: 'var(--success)' }}>
+              ● Connected{spotifyStatus.userName ? ` (${spotifyStatus.userName})` : ''}
+            </span>
+          ) : (
+            <span className="badge">Not Connected</span>
+          )}
+        </div>
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.55 }}>
+          Create a free app in the{' '}
+          <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer" style={{ color: 'var(--gold)' }}>
+            Spotify Developer Dashboard
+          </a>{' '}
+          (enable <em>Web API</em>) and add{' '}
+          <code>{spotifyStatus?.redirectUri || `${window.location.origin}/api/spotify/callback`}</code>{' '}
+          as a Redirect URI.
+        </p>
+
+        <div className="grid-2">
+          <input
+            className="input"
+            placeholder="Spotify Client ID"
+            value={form.spotify_client_id || ''}
+            onChange={(e) => setForm({ ...form, spotify_client_id: e.target.value })}
+          />
+          <input
+            className="input"
+            type="password"
+            placeholder="Spotify Client Secret"
+            value={form.spotify_client_secret || ''}
+            onChange={(e) => setForm({ ...form, spotify_client_secret: e.target.value })}
+          />
+        </div>
+
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <button
+            className="btn btn-primary"
+            onClick={async () => {
+              setSpotifyMsg('');
+              try {
+                await api.put('/api/settings', {
+                  spotify_client_id: (form.spotify_client_id || '').trim(),
+                  spotify_client_secret: (form.spotify_client_secret || '').trim(),
+                });
+                const res = await api.get<{ url: string }>('/api/spotify/auth-url');
+                window.location.href = res.url;
+              } catch (err) {
+                setSpotifyMsg(err instanceof Error ? err.message : 'Failed to start Spotify login');
+              }
+            }}
+          >
+            {spotifyStatus?.connected ? 'Reconnect Spotify' : 'Save & Connect Spotify'}
+          </button>
+          {spotifyStatus?.connected && (
+            <button
+              className="btn btn-danger"
+              onClick={async () => {
+                await api.post('/api/spotify/disconnect');
+                loadSpotifyStatus();
+              }}
+            >
+              Disconnect
+            </button>
+          )}
+        </div>
+
+        {spotifyMsg && <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--danger)' }}>{spotifyMsg}</div>}
       </div>
 
       {/* Google Calendar Two-Way Sync */}

@@ -8,9 +8,11 @@ import {
   getSonosStatus,
   groupRooms,
   playSonosFavorite,
+  playSpotifyUri,
   setRoomVolume,
   ungroupRoom,
 } from './sonos.js';
+import { searchSpotify } from './spotify.js';
 import { getSportsStatuses } from './sports.js';
 import { recordGeminiUsage } from './usageTracker.js';
 import { getWeather } from './weather.js';
@@ -598,6 +600,65 @@ async function executeToolCall(
     return { action: { type: 'sonos', summary }, toolOutput: { ok: true, summary } };
   }
 
+  if (name === 'sonos_search_and_play_spotify') {
+    const query = String(args.query || '').trim();
+    const kind = String(args.kind || 'auto').trim().toLowerCase();
+    const rawRooms = Array.isArray(args.room_names)
+      ? args.room_names.map((r) => String(r).trim()).filter(Boolean)
+      : args.room_names
+      ? [String(args.room_names).trim()]
+      : [];
+    if (!query) return { toolOutput: { ok: false, error: 'Search query is required' } };
+
+    const [devices, results] = await Promise.all([
+      discoverSonosDevices(),
+      searchSpotify(query),
+    ]);
+    if (devices.length === 0) {
+      return { toolOutput: { ok: false, error: 'No Sonos speakers found' } };
+    }
+
+    const picked =
+      kind === 'playlist'
+        ? results.playlists[0] || results.tracks[0] || results.albums[0]
+        : kind === 'album'
+        ? results.albums[0] || results.tracks[0] || results.playlists[0]
+        : results.tracks[0] || results.playlists[0] || results.albums[0];
+
+    if (!picked) {
+      return { toolOutput: { ok: false, error: `No Spotify results found for "${query}"` } };
+    }
+
+    const wantsAll =
+      rawRooms.length === 0 ||
+      rawRooms.some((r) => /everywhere|all|whole\s*house|house/i.test(r));
+    const matchedDevices = wantsAll
+      ? devices
+      : devices.filter((d) =>
+          rawRooms.some(
+            (rn) =>
+              d.name.toLowerCase().includes(rn.toLowerCase()) ||
+              rn.toLowerCase().includes(d.name.toLowerCase())
+          )
+        );
+    const targetDevices = matchedDevices.length > 0 ? matchedDevices : devices;
+    const coordinatorIp = targetDevices[0].ip;
+    const roomIps = targetDevices.map((d) => d.ip);
+
+    await playSpotifyUri({
+      coordinatorIp,
+      spotifyUri: picked.uri,
+      title: picked.title,
+      roomIps,
+    });
+    const targetDesc =
+      wantsAll || targetDevices.length === devices.length
+        ? 'Everywhere'
+        : targetDevices.map((d) => d.name).join(' and ');
+    const summary = `Playing "${picked.title}" (${picked.subtitle}) from Spotify on ${targetDesc}`;
+    return { action: { type: 'sonos', summary }, toolOutput: { ok: true, summary } };
+  }
+
   return { toolOutput: { error: `Unknown action: ${name}` } };
 }
 
@@ -943,7 +1004,7 @@ const GEMINI_TOOLS = [
       {
         name: 'sonos_play_favorite',
         description:
-          'Play a Sonos Favorite or Spotify playlist/station on one or more Sonos speakers or Everywhere.',
+          'Play a saved Sonos Favorite on one or more Sonos speakers or Everywhere.',
         parameters: {
           type: 'OBJECT',
           properties: {
@@ -958,6 +1019,24 @@ const GEMINI_TOOLS = [
             },
           },
           required: ['favorite_name'],
+        },
+      },
+      {
+        name: 'sonos_search_and_play_spotify',
+        description:
+          'Search all of Spotify for any song, artist, album, or playlist (that is not in Sonos Favorites) and play it on Sonos speakers.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: { type: 'STRING', description: 'Song, artist, album, or playlist search query.' },
+            kind: { type: 'STRING', description: 'Optional: track, playlist, album, or auto.' },
+            room_names: {
+              type: 'ARRAY',
+              items: { type: 'STRING' },
+              description: 'Room name(s) such as ["Kitchen"] or ["everywhere"].',
+            },
+          },
+          required: ['query'],
         },
       },
       {
