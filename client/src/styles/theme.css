@@ -115,6 +115,105 @@
   color: #163d2c;
 }
 
+[data-theme='christmas'] .hero-banner {
+  background: linear-gradient(135deg, #163d2c 0%, #20523c 55%, #7a1c21 100%);
+  border: 2px solid #d4a64a;
+  box-shadow: 0 12px 30px rgba(22, 61, 44, 0.25);
+}
+
+[data-theme='christmas'] .card {
+  border-top: 3px solid rgba(22, 91, 51, 0.35);
+}
+
+/* Festive Christmas Twinkling String Lights */
+.christmas-lights {
+  position: fixed;
+  top: 71px;
+  left: 0;
+  right: 0;
+  height: 14px;
+  display: flex;
+  justify-content: space-around;
+  align-items: flex-start;
+  pointer-events: none;
+  z-index: 25;
+  overflow: hidden;
+}
+
+.christmas-bulb {
+  width: 9px;
+  height: 12px;
+  border-radius: 50% 50% 50% 50% / 35% 35% 65% 65%;
+  animation: xmas-twinkle 2.4s ease-in-out infinite alternate;
+}
+
+.christmas-bulb:nth-child(4n + 1) {
+  background: #e63946;
+  box-shadow: 0 0 8px rgba(230, 57, 70, 0.85);
+  animation-delay: 0s;
+}
+.christmas-bulb:nth-child(4n + 2) {
+  background: #f4c430;
+  box-shadow: 0 0 8px rgba(244, 196, 48, 0.85);
+  animation-delay: 0.6s;
+}
+.christmas-bulb:nth-child(4n + 3) {
+  background: #2a9d5c;
+  box-shadow: 0 0 8px rgba(42, 157, 92, 0.85);
+  animation-delay: 1.2s;
+}
+.christmas-bulb:nth-child(4n + 4) {
+  background: #fff3d6;
+  box-shadow: 0 0 8px rgba(255, 243, 214, 0.9);
+  animation-delay: 1.8s;
+}
+
+@keyframes xmas-twinkle {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+/* Gentle Falling Snowflakes */
+.christmas-snow {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 210;
+  overflow: hidden;
+}
+
+.christmas-flake {
+  position: absolute;
+  top: -28px;
+  color: rgba(255, 255, 255, 0.82);
+  text-shadow: 0 1px 4px rgba(22, 61, 44, 0.35);
+  user-select: none;
+  animation: xmas-snowfall linear infinite;
+}
+
+@keyframes xmas-snowfall {
+  0% {
+    transform: translateY(-20px) translateX(0px) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.85;
+  }
+  90% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateY(105vh) translateX(28px) rotate(360deg);
+    opacity: 0;
+  }
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;

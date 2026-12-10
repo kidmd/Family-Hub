@@ -535,7 +535,10 @@ export const App: React.FC = () => {
       <header className="top-bar">
         <div className="top-brand" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <h1 className="hub-title">
-            <span className="gold-sparkle">✦</span> {settings.hub_name || 'Our Family Hub'}
+            <span className="gold-sparkle">
+              {settings.theme_mode === 'christmas' ? '🎄' : '✦'}
+            </span>{' '}
+            {settings.hub_name || 'Our Family Hub'}
           </h1>
           {isDemoMode() && (
             <span
@@ -779,6 +782,33 @@ export const App: React.FC = () => {
         geminiConfigured={Boolean(settings.gemini_api_key)}
         assistantName={settings.assistant_name || ''}
       />
+
+      {/* Festive Christmas Lights & Gentle Snowfall */}
+      {settings.theme_mode === 'christmas' && (
+        <>
+          <div className="christmas-lights" aria-hidden="true">
+            {Array.from({ length: 28 }).map((_, i) => (
+              <span key={i} className="christmas-bulb" />
+            ))}
+          </div>
+          <div className="christmas-snow" aria-hidden="true">
+            {Array.from({ length: 18 }).map((_, i) => (
+              <span
+                key={i}
+                className="christmas-flake"
+                style={{
+                  left: `${(i * 5.7) % 100}%`,
+                  fontSize: `${12 + (i % 4) * 4}px`,
+                  animationDuration: `${11 + (i % 5) * 3}s`,
+                  animationDelay: `${(i % 7) * -2.2}s`,
+                }}
+              >
+                ❄
+              </span>
+            ))}
+          </div>
+        </>
+      )}
 
       {/* Full-screen glowing green outline while connected by voice */}
       {(voiceConnected || modalMicListening) && (

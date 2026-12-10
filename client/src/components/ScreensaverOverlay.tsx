@@ -224,11 +224,13 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                   : timeStr}
               </span>
             </div>
-            <h1 className="newspaper-title">{mastheadTitle}</h1>
+            <h1 className="newspaper-title">
+              {isChristmas ? `🎄 ${mastheadTitle} 🎄` : mastheadTitle}
+            </h1>
             <div className="newspaper-subbar">
               <span>{isChristmas ? '❄️ All the Family News Fit to Print ❄️' : '✦ All the Family News Fit to Print ✦'}</span>
               <span style={{ fontWeight: 700 }}>{activeTimerLabel ? `${activeTimerLabel} · ${timeStr}` : timeStr}</span>
-              <span>Tap Anywhere to Return</span>
+              <span>{isChristmas ? '🎁 Tap Anywhere to Return' : 'Tap Anywhere to Return'}</span>
             </div>
           </header>
 
