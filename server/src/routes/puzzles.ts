@@ -4,6 +4,7 @@ import {
   CURATED_CONNECTIONS,
   ConnectionsPuzzle,
   MiniCrosswordPuzzle,
+  assembleConnectionsFromBank,
   createMiniCrosswordPuzzle,
   ensurePuzzlesForDate,
   generateGeminiConnections,
@@ -56,6 +57,7 @@ puzzlesRouter.get('/puzzles/today', async (_req, res) => {
 // --- Generate a Fresh Bonus Connections Puzzle (does NOT overwrite today's official daily!) ---
 puzzlesRouter.post('/puzzles/connections/new', async (_req, res) => {
   const generated =
+    assembleConnectionsFromBank() ||
     (await generateGeminiConnections(`Bonus puzzle seed ${Date.now()}`)) ||
     CURATED_CONNECTIONS[Math.floor(Math.random() * CURATED_CONNECTIONS.length)];
 

@@ -320,6 +320,13 @@ export function initDatabase() {
     // ignore
   }
 
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS connections_used_groups (
+      group_id TEXT PRIMARY KEY,
+      used_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+
   seedDefaults();
 }
 

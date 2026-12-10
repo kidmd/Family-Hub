@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { db, getSetting } from '../db/database.js';
 import { CROSSWORD_WORDS, generateDailyMiniGrid, GeneratedCrosswordSlot } from './crosswordGenerator.js';
 
@@ -11,6 +13,137 @@ export interface ConnectionsPuzzle {
   title: string;
   groups: ConnectionsGroup[];
   source: 'gemini' | 'curated';
+}
+
+interface BankGroup {
+  id: string;
+  category: string;
+  difficulty: 1 | 2 | 3 | 4;
+  words: [string, string, string, string];
+  isFamily: boolean;
+  trapTags: string[];
+}
+
+let cachedBank: BankGroup[] | null = null;
+
+function loadConnectionsBank(): BankGroup[] {
+  if (cachedBank) return cachedBank;
+  const candidates = [
+    path.resolve(process.cwd(), 'server', 'src', 'data', 'connections-bank.json'),
+    path.resolve(process.cwd(), 'dist', 'server', 'data', 'connections-bank.json'),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+        if (Array.isArray(parsed) && parsed.length >= 20) {
+          cachedBank = parsed as BankGroup[];
+          return cachedBank;
+        }
+      } catch {
+        // try next
+      }
+    }
+  }
+  return [];
+}
+
+function getTodayIsoLocal(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function assembleConnectionsFromBank(dateKey?: string): ConnectionsPuzzle | null {
+  const bank = loadConnectionsBank();
+  if (bank.length < 20) return null;
+
+  const usedRows = db.prepare('SELECT group_id FROM connections_used_groups').all() as { group_id: string }[];
+  const usedIds = new Set(usedRows.map((r) => r.group_id));
+  let unused = bank.filter((g) => !usedIds.has(g.id));
+
+  const hasAllDiffs = (pool: BankGroup[]) =>
+    ([1, 2, 3, 4] as const).every((d) => pool.some((g) => g.difficulty === d));
+
+  if (unused.length < 40 || !hasAllDiffs(unused)) {
+    db.prepare('DELETE FROM connections_used_groups').run();
+    unused = bank;
+  }
+
+  // Pick 1 family-flavored group + 3 classic NYT groups across difficulties 1, 2, 3, 4
+  const familyDiffs = ([1, 2, 3, 4] as const).filter((d) =>
+    unused.some((g) => g.isFamily && g.difficulty === d)
+  );
+  const chosenFamilyDiff =
+    familyDiffs.length > 0
+      ? familyDiffs[Math.floor(Math.random() * familyDiffs.length)]
+      : null;
+
+  const picked: BankGroup[] = [];
+  const usedWords = new Set<string>();
+
+  if (chosenFamilyDiff) {
+    const famPool = unused.filter((g) => g.isFamily && g.difficulty === chosenFamilyDiff);
+    const famPick = famPool[Math.floor(Math.random() * famPool.length)];
+    picked.push(famPick);
+    famPick.words.forEach((w) => usedWords.add(w.toUpperCase()));
+  }
+
+  const remainingDiffs = ([1, 2, 3, 4] as const).filter((d) => d !== chosenFamilyDiff);
+  for (const diff of remainingDiffs) {
+    const activeTags = new Set(picked.flatMap((g) => g.trapTags || []));
+    const candidates = unused.filter(
+      (g) =>
+        g.difficulty === diff &&
+        !g.isFamily &&
+        g.words.every((w) => !usedWords.has(w.toUpperCase()))
+    );
+    const fallbackCandidates =
+      candidates.length > 0
+        ? candidates
+        : unused.filter(
+            (g) => g.difficulty === diff && g.words.every((w) => !usedWords.has(w.toUpperCase()))
+          );
+    if (fallbackCandidates.length === 0) return null;
+
+    // Score candidates for red-herring trap overlap (shared trapTags or word-tag matches)
+    const scored = fallbackCandidates.map((c) => {
+      let score = Math.random() * 1.5; // keep variety
+      for (const tag of c.trapTags || []) {
+        if (activeTags.has(tag)) score += 4;
+      }
+      for (const w of c.words) {
+        if (activeTags.has(w.toLowerCase())) score += 5;
+      }
+      return { g: c, score };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    const topSlice = scored.slice(0, Math.min(8, scored.length));
+    const choice = topSlice[Math.floor(Math.random() * topSlice.length)].g;
+    picked.push(choice);
+    choice.words.forEach((w) => usedWords.add(w.toUpperCase()));
+  }
+
+  if (picked.length !== 4 || usedWords.size !== 16) return null;
+
+  // Before Christmas (2026-12-25), don't permanently consume groups so the full 2-year bank is fresh on Dec 25!
+  const effectiveDate = dateKey || getTodayIsoLocal();
+  if (effectiveDate >= '2026-12-25') {
+    const ins = db.prepare('INSERT OR IGNORE INTO connections_used_groups (group_id) VALUES (?)');
+    for (const g of picked) ins.run(g.id);
+  }
+
+  picked.sort((a, b) => a.difficulty - b.difficulty);
+  return {
+    title: picked.find((g) => g.difficulty === 4)?.category
+      ? `Daily Connections · ${picked[0].category.slice(0, 22)}`
+      : 'Daily Family Connections',
+    groups: picked.map((g) => ({
+      category: g.category,
+      difficulty: g.difficulty,
+      words: g.words,
+    })),
+    source: 'curated',
+  };
 }
 
 export interface MiniCrosswordClue {
@@ -349,6 +482,7 @@ export async function ensurePuzzlesForDate(
   if (!connRow) {
     const recentTitles = sharedRecentTitles ?? getRecentConnectionsTitles();
     const generated =
+      assembleConnectionsFromBank(dateKey) ||
       (await generateGeminiConnections(`Date: ${dateKey}`, recentTitles)) ||
       CURATED_CONNECTIONS[dayIndexFromKey(dateKey) % CURATED_CONNECTIONS.length];
     if (generated.title) recentTitles.push(generated.title);
