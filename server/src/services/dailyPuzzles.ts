@@ -53,6 +53,21 @@ function getTodayIsoLocal(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+export function clearConnectionsBankCache(): void {
+  cachedBank = null;
+}
+
+export function getConnectionsBankStats(): { totalGroups: number; usedGroups: number; remainingPuzzles: number } {
+  const bank = loadConnectionsBank();
+  const usedCount = (db.prepare('SELECT COUNT(*) as c FROM connections_used_groups').get() as { c: number }).c;
+  const remainingGroups = Math.max(0, bank.length - usedCount);
+  return {
+    totalGroups: bank.length,
+    usedGroups: usedCount,
+    remainingPuzzles: Math.floor(remainingGroups / 4),
+  };
+}
+
 export function assembleConnectionsFromBank(dateKey?: string): ConnectionsPuzzle | null {
   const bank = loadConnectionsBank();
   if (bank.length < 20) return null;

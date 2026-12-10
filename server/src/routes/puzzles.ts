@@ -1,13 +1,17 @@
 import { Router } from 'express';
+import { execFile } from 'node:child_process';
+import path from 'node:path';
 import { db } from '../db/database.js';
 import {
   CURATED_CONNECTIONS,
   ConnectionsPuzzle,
   MiniCrosswordPuzzle,
   assembleConnectionsFromBank,
+  clearConnectionsBankCache,
   createMiniCrosswordPuzzle,
   ensurePuzzlesForDate,
   generateGeminiConnections,
+  getConnectionsBankStats,
   getTodayKey,
 } from '../services/dailyPuzzles.js';
 
@@ -100,4 +104,28 @@ puzzlesRouter.post('/puzzles/solve', (req, res) => {
     .all(dateKey, kind);
 
   res.json({ ok: true, solves });
+});
+
+puzzlesRouter.get('/puzzles/connections/bank-stats', (_req, res) => {
+  res.json(getConnectionsBankStats());
+});
+
+let generatingBank = false;
+puzzlesRouter.post('/puzzles/connections/generate-bank', (_req, res) => {
+  if (generatingBank) {
+    return res.status(409).json({ error: 'Connections bank generation is already running.' });
+  }
+  generatingBank = true;
+  const scriptPath = path.resolve(process.cwd(), 'server', 'scripts', 'generateConnectionsBank.mjs');
+  execFile(process.execPath, [scriptPath], { cwd: process.cwd(), timeout: 5 * 60 * 1000 }, (err, stdout, stderr) => {
+    generatingBank = false;
+    if (!err) {
+      db.prepare('DELETE FROM connections_used_groups').run();
+      clearConnectionsBankCache();
+      console.log('[puzzles] Regenerated Connections bank:', stdout.trim().split('\n').pop());
+    } else {
+      console.error('[puzzles] Bank regeneration error:', err.message, stderr);
+    }
+  });
+  res.json({ ok: true, message: 'Generating ~2,200+ fresh Connections groups in the background (~2 minutes).' });
 });

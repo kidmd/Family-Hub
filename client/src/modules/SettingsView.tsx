@@ -102,6 +102,12 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
     redirectUri: string;
   } | null>(null);
   const [spotifyMsg, setSpotifyMsg] = useState('');
+  const [bankStats, setBankStats] = useState<{
+    totalGroups: number;
+    usedGroups: number;
+    remainingPuzzles: number;
+  } | null>(null);
+  const [bankMsg, setBankMsg] = useState('');
 
   // Saved Assistant Memories
   const [memories, setMemories] = useState<{ id: number; fact: string; created_at: string }[]>([]);
@@ -122,6 +128,10 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
 
   const loadSpotifyStatus = () => {
     api.get<NonNullable<typeof spotifyStatus>>('/api/spotify/status').then(setSpotifyStatus).catch(() => {});
+  };
+
+  const loadBankStats = () => {
+    api.get<NonNullable<typeof bankStats>>('/api/puzzles/connections/bank-stats').then(setBankStats).catch(() => {});
   };
 
   const loadCloudVoices = () => {
@@ -150,6 +160,7 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
     }
     loadCloudVoices();
     loadSpotifyStatus();
+    loadBankStats();
   }, []);
 
   useEffect(() => {
@@ -1228,6 +1239,43 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             Save Photo & Sleep Settings
           </button>
         </div>
+      </div>
+
+      {/* Connections Puzzle Bank */}
+      <div className="card stack">
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h3 className="card-title">🧩 Connections Puzzle Bank</h3>
+          {bankStats && (
+            <span className="badge">
+              {bankStats.remainingPuzzles} unique puzzles left ({bankStats.totalGroups.toLocaleString()} groups)
+            </span>
+          )}
+        </div>
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.55 }}>
+          Your puzzle bank uses 1 family group + 3 classic NYT-style groups with red herrings and
+          tracks used groups starting Christmas 2026. Click below anytime to generate a fresh
+          2,200+ group bank (~$0.08 Gemini API, ~2 minutes in background).
+        </p>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <button
+            className="btn btn-gold"
+            onClick={async () => {
+              setBankMsg('');
+              try {
+                const r = await api.post<{ message: string }>('/api/puzzles/connections/generate-bank', {});
+                setBankMsg(r.message);
+              } catch (err) {
+                setBankMsg(err instanceof Error ? err.message : 'Failed to start generator');
+              }
+            }}
+          >
+            <RefreshCw size={15} /> Regenerate Fresh Connections Bank
+          </button>
+          <button className="btn btn-sm" onClick={loadBankStats}>
+            Refresh Count
+          </button>
+        </div>
+        {bankMsg && <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--gold)' }}>{bankMsg}</div>}
       </div>
     </div>
   );
