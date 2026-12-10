@@ -17,7 +17,8 @@ const SCOPES = [
 ].join(' ');
 
 function getRedirectUri(reqOrigin?: string): string {
-  const base = (reqOrigin || 'http://localhost:3000').replace(/\/+$/, '');
+  let base = (reqOrigin || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+  base = base.replace(/^http:\/\/localhost\b/i, 'http://127.0.0.1');
   return `${base}/api/spotify/callback`;
 }
 

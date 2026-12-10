@@ -879,7 +879,10 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             Spotify Developer Dashboard
           </a>{' '}
           (enable <em>Web API</em>) and add{' '}
-          <code>{spotifyStatus?.redirectUri || `${window.location.origin}/api/spotify/callback`}</code>{' '}
+          <code>
+            {spotifyStatus?.redirectUri ||
+              `${window.location.origin.replace(/^http:\/\/localhost\b/i, 'http://127.0.0.1')}/api/spotify/callback`}
+          </code>{' '}
           as a Redirect URI.
         </p>
 
