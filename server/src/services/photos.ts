@@ -5,7 +5,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { dataDir, getSetting, setSetting } from '../db/database.js';
 
-const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp4', '.mov', '.webm']);
 
 export interface OnThisDayPhoto {
   id: string;

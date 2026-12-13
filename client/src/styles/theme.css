@@ -680,6 +680,93 @@ textarea {
   transition: opacity 1.2s ease;
 }
 
+.screensaver-blur-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(28px) brightness(0.45) saturate(1.15);
+  transform: scale(1.12);
+  pointer-events: none;
+}
+
+.screensaver-solo-contain {
+  position: relative;
+  z-index: 1;
+  max-width: 92vw;
+  max-height: 92vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 14px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+
+.screensaver-pair-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  width: 94vw;
+  height: 88vh;
+  align-items: center;
+  justify-items: center;
+}
+
+.screensaver-pair-card {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 16px;
+  background: rgba(13, 12, 10, 0.45);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.6);
+}
+
+.screensaver-pair-card img,
+.screensaver-pair-card video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.screensaver-controls-bar {
+  position: absolute;
+  top: 24px;
+  left: 32px;
+  right: 32px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+.screensaver-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(18, 22, 36, 0.78);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.screensaver-ctrl-btn:active {
+  transform: scale(0.96);
+}
+
 .screensaver-hud {
   position: absolute;
   bottom: 32px;

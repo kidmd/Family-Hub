@@ -137,6 +137,23 @@ export const ScreensaverOverlay: React.FC<Props> = ({
   const [photoIdx, setPhotoIdx] = useState(0);
   const [gazettePage, setGazettePage] = useState(0);
   const [photoOrientation, setPhotoOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const [dimensionsMap, setDimensionsMap] = useState<Record<string, { w: number; h: number }>>({});
+  const [isPaused, setIsPaused] = useState(false);
+  const [showControls, setShowControls] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => {
+    try {
+      const saved = localStorage.getItem('family-hub-hidden-photos');
+      return saved ? new Set(JSON.parse(saved)) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
+  const touchStartXRef = React.useRef<number | null>(null);
+  const videoRef = React.useRef<HTMLVideoElement | null>(null);
+
+  const isVideoFile = (name: string) => /\.(mp4|mov|webm)$/i.test(name);
+  const photoUrl = (id: string) => (id.startsWith('data:') ? id : `/api/photos/image/${id}`);
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -151,37 +168,95 @@ export const ScreensaverOverlay: React.FC<Props> = ({
     [mode, onThisDay?.photos, photos?.photos]
   );
 
-  // Fresh random order every time the Gazette or Photo Frame opens
+  // Fresh random order every time the Gazette or Photo Frame opens, excluding hidden photos
   const activePhotoPool = useMemo(() => {
-    const copy = [...rawPhotoPool];
+    const copy = rawPhotoPool.filter((p) => !hiddenIds.has(p.id));
     for (let i = copy.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [copy[i], copy[j]] = [copy[j], copy[i]];
     }
     return copy;
-  }, [rawPhotoPool, mode]);
+  }, [rawPhotoPool, mode, hiddenIds]);
 
   useEffect(() => {
     setPhotoIdx(0);
   }, [activePhotoPool]);
 
+  const currentPhoto = activePhotoPool.length > 0 ? activePhotoPool[photoIdx % activePhotoPool.length] : undefined;
+  const nextPhoto =
+    activePhotoPool.length > 1 ? activePhotoPool[(photoIdx + 1) % activePhotoPool.length] : undefined;
+
+  // Preload next photo dimensions so portrait pairing knows if the next item is also portrait
+  useEffect(() => {
+    if (mode !== 'photos' || !nextPhoto || dimensionsMap[nextPhoto.id] || isVideoFile(nextPhoto.name)) return;
+    const img = new Image();
+    img.onload = () => {
+      setDimensionsMap((prev) => ({
+        ...prev,
+        [nextPhoto.id]: { w: img.naturalWidth, h: img.naturalHeight },
+      }));
+    };
+    img.src = photoUrl(nextPhoto.id);
+  }, [mode, nextPhoto, dimensionsMap]);
+
+  const currentDims = currentPhoto ? dimensionsMap[currentPhoto.id] : undefined;
+  const nextDims = nextPhoto ? dimensionsMap[nextPhoto.id] : undefined;
+  const isCurrentPortrait = Boolean(currentDims && currentDims.h > currentDims.w);
+  const isNextPortrait = Boolean(nextDims && nextDims.h > nextDims.w);
+  const isPairedPortrait = Boolean(
+    isCurrentPortrait && isNextPortrait && nextPhoto && currentPhoto && nextPhoto.id !== currentPhoto.id
+  );
+  const isSoloContain = Boolean(currentDims && !isPairedPortrait && currentDims.w / currentDims.h < 1.25);
+
+  const goNext = React.useCallback(() => {
+    if (activePhotoPool.length === 0) return;
+    const step = isPairedPortrait && activePhotoPool.length > 2 ? 2 : 1;
+    setPhotoIdx((prev) => (prev + step) % activePhotoPool.length);
+  }, [activePhotoPool.length, isPairedPortrait]);
+
+  const goPrev = React.useCallback(() => {
+    if (activePhotoPool.length === 0) return;
+    setPhotoIdx((prev) => (prev - 1 + activePhotoPool.length) % activePhotoPool.length);
+  }, [activePhotoPool.length]);
+
   useEffect(() => {
     if (mode !== 'photos' && mode !== 'newspaper') return;
+    if (mode === 'photos' && isPaused) return;
     const ms = Math.max(5, intervalSeconds || 15) * 1000;
     const t = setInterval(() => {
       if (activePhotoPool.length > 0) {
-        setPhotoIdx((prev) => (prev + 1) % activePhotoPool.length);
+        goNext();
       }
       if (mode === 'newspaper') {
         setGazettePage((prev) => prev + 1);
       }
     }, ms);
     return () => clearInterval(t);
-  }, [mode, activePhotoPool.length, intervalSeconds]);
+  }, [mode, activePhotoPool.length, intervalSeconds, isPaused, goNext]);
+
+  useEffect(() => {
+    if (!showControls) return;
+    const t = setTimeout(() => setShowControls(false), 5000);
+    return () => clearTimeout(t);
+  }, [showControls, photoIdx, isPaused, isMuted]);
+
+  const handleHideCurrent = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!currentPhoto) return;
+    setHiddenIds((prev) => {
+      const next = new Set(prev);
+      next.add(currentPhoto.id);
+      try {
+        localStorage.setItem('family-hub-hidden-photos', JSON.stringify(Array.from(next)));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
 
   const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const dateStr = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-  const currentPhoto = activePhotoPool.length > 0 ? activePhotoPool[photoIdx % activePhotoPool.length] : undefined;
 
   // --- NIGHT SLEEP MODE ---
   if (mode === 'sleep') {
@@ -907,15 +982,103 @@ export const ScreensaverOverlay: React.FC<Props> = ({
   }
 
   // --- CLASSIC PHOTO FRAME SCREENSAVER ---
+  const currentIsVideo = currentPhoto ? isVideoFile(currentPhoto.name) : false;
+
   return (
-    <div className="fullscreen-overlay" onClick={onWake}>
+    <div
+      className="fullscreen-overlay"
+      onClick={() => setShowControls((prev) => !prev)}
+      onDoubleClick={onWake}
+      onTouchStart={(e) => {
+        touchStartXRef.current = e.touches[0]?.clientX ?? null;
+      }}
+      onTouchEnd={(e) => {
+        if (touchStartXRef.current === null) return;
+        const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+        const dx = endX - touchStartXRef.current;
+        touchStartXRef.current = null;
+        if (Math.abs(dx) > 50) {
+          if (dx < 0) goNext();
+          else goPrev();
+        }
+      }}
+    >
       {currentPhoto ? (
-        <img
-          key={currentPhoto.id}
-          src={currentPhoto.id.startsWith('data:') ? currentPhoto.id : `/api/photos/image/${currentPhoto.id}`}
-          alt={currentPhoto.name}
-          className="screensaver-img"
-        />
+        currentIsVideo ? (
+          <>
+            <video
+              key={currentPhoto.id}
+              ref={videoRef}
+              src={photoUrl(currentPhoto.id)}
+              autoPlay
+              loop
+              muted={isMuted}
+              playsInline
+              className="screensaver-img"
+              style={{ objectFit: 'contain', background: '#0d0c0a' }}
+            />
+          </>
+        ) : isPairedPortrait && nextPhoto ? (
+          <>
+            <img src={photoUrl(currentPhoto.id)} alt="" aria-hidden="true" className="screensaver-blur-bg" />
+            <div className="screensaver-pair-grid">
+              <div className="screensaver-pair-card">
+                <img
+                  key={currentPhoto.id}
+                  src={photoUrl(currentPhoto.id)}
+                  alt={currentPhoto.name}
+                  onLoad={(e) => {
+                    const img = e.currentTarget;
+                    if (!dimensionsMap[currentPhoto.id]) {
+                      setDimensionsMap((prev) => ({
+                        ...prev,
+                        [currentPhoto.id]: { w: img.naturalWidth, h: img.naturalHeight },
+                      }));
+                    }
+                  }}
+                />
+              </div>
+              <div className="screensaver-pair-card">
+                <img key={nextPhoto.id} src={photoUrl(nextPhoto.id)} alt={nextPhoto.name} />
+              </div>
+            </div>
+          </>
+        ) : isSoloContain ? (
+          <>
+            <img src={photoUrl(currentPhoto.id)} alt="" aria-hidden="true" className="screensaver-blur-bg" />
+            <img
+              key={currentPhoto.id}
+              src={photoUrl(currentPhoto.id)}
+              alt={currentPhoto.name}
+              className="screensaver-solo-contain"
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (!dimensionsMap[currentPhoto.id]) {
+                  setDimensionsMap((prev) => ({
+                    ...prev,
+                    [currentPhoto.id]: { w: img.naturalWidth, h: img.naturalHeight },
+                  }));
+                }
+              }}
+            />
+          </>
+        ) : (
+          <img
+            key={currentPhoto.id}
+            src={photoUrl(currentPhoto.id)}
+            alt={currentPhoto.name}
+            className="screensaver-img"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (!dimensionsMap[currentPhoto.id]) {
+                setDimensionsMap((prev) => ({
+                  ...prev,
+                  [currentPhoto.id]: { w: img.naturalWidth, h: img.naturalHeight },
+                }));
+              }
+            }}
+          />
+        )
       ) : (
         <div
           style={{
@@ -936,14 +1099,62 @@ export const ScreensaverOverlay: React.FC<Props> = ({
           </div>
           <p style={{ maxWidth: 480, opacity: 0.8, lineHeight: 1.5 }}>
             Point to your NAS photo folder (e.g. <code>\\NAS\Photos\FamilyFrame</code>) in Settings to display your
-            family photos here automatically. Tap anywhere to return.
+            family photos here automatically. Tap Exit to return.
           </p>
         </div>
       )}
 
-      <div className="screensaver-hud">
+      {showControls && (
+        <div className="screensaver-controls-bar" onClick={(e) => e.stopPropagation()}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <button type="button" className="screensaver-ctrl-btn" onClick={goPrev}>
+              ◀ Prev
+            </button>
+            <button type="button" className="screensaver-ctrl-btn" onClick={() => setIsPaused((p) => !p)}>
+              {isPaused ? '▶ Resume' : '⏸ Pause'}
+            </button>
+            <button type="button" className="screensaver-ctrl-btn" onClick={goNext}>
+              Next ▶
+            </button>
+            {currentIsVideo && (
+              <>
+                <button type="button" className="screensaver-ctrl-btn" onClick={() => setIsMuted((m) => !m)}>
+                  {isMuted ? '🔇 Unmute' : '🔊 Mute'}
+                </button>
+                <button
+                  type="button"
+                  className="screensaver-ctrl-btn"
+                  onClick={() => {
+                    if (videoRef.current) {
+                      videoRef.current.currentTime = 0;
+                      videoRef.current.play().catch(() => {});
+                    }
+                  }}
+                >
+                  ↺ Replay
+                </button>
+              </>
+            )}
+            {currentPhoto && (
+              <button type="button" className="screensaver-ctrl-btn" onClick={handleHideCurrent}>
+                🙈 Hide
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            className="screensaver-ctrl-btn"
+            style={{ background: 'rgba(180, 48, 48, 0.82)' }}
+            onClick={onWake}
+          >
+            ✕ Exit
+          </button>
+        </div>
+      )}
+
+      <div className="screensaver-hud" style={{ zIndex: 5 }}>
         <div>
-          {currentPhoto?.label && (
+          {(currentPhoto?.label || (showControls && currentPhoto?.name)) && (
             <div
               style={{
                 display: 'inline-block',
@@ -958,7 +1169,8 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                 fontWeight: 600,
               }}
             >
-              ✦ {currentPhoto.label} ✦
+              ✦ {currentPhoto?.label || currentPhoto?.name.replace(/\.[^.]+$/, '')}
+              {isPaused ? ' · Paused' : ''} ✦
             </div>
           )}
           <div style={{ fontSize: 58, fontWeight: 700, lineHeight: 1 }}>{timeStr}</div>
@@ -989,7 +1201,9 @@ export const ScreensaverOverlay: React.FC<Props> = ({
               </div>
             );
           })()}
-          <div style={{ fontSize: 11, opacity: 0.65, marginTop: 8 }}>Tap anywhere to wake</div>
+          <div style={{ fontSize: 11, opacity: 0.65, marginTop: 8 }}>
+            Tap for controls · Swipe to browse · Double-tap to wake
+          </div>
         </div>
       </div>
     </div>
