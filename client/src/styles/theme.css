@@ -731,7 +731,7 @@ textarea {
 .screensaver-pair-card video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .screensaver-controls-bar {
