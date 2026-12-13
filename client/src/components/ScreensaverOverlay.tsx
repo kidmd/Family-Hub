@@ -141,6 +141,21 @@ export const ScreensaverOverlay: React.FC<Props> = ({
   const [isPaused, setIsPaused] = useState(false);
   const [showControls, setShowControls] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
+  const [playOrder, setPlayOrder] = useState<'shuffle' | 'chronological'>('shuffle');
+  const [customIntervalSec, setCustomIntervalSec] = useState<number>(intervalSeconds || 15);
+  const [filterQuality, setFilterQuality] = useState(true);
+  const [photoMeta, setPhotoMeta] = useState<
+    Record<
+      string,
+      {
+        focal_x: number;
+        focal_y: number;
+        is_blurry: number;
+        is_duplicate: number;
+        ingested_at: string;
+      }
+    >
+  >({});
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => {
     try {
       const saved = localStorage.getItem('family-hub-hidden-photos');
@@ -156,6 +171,16 @@ export const ScreensaverOverlay: React.FC<Props> = ({
   const photoUrl = (id: string) => (id.startsWith('data:') ? id : `/api/photos/image/${id}`);
 
   useEffect(() => {
+    if (mode !== 'photos') return;
+    fetch('/api/photos/metadata')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.metadata) setPhotoMeta(d.metadata);
+      })
+      .catch(() => {});
+  }, [mode]);
+
+  useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
@@ -168,15 +193,42 @@ export const ScreensaverOverlay: React.FC<Props> = ({
     [mode, onThisDay?.photos, photos?.photos]
   );
 
-  // Fresh random order every time the Gazette or Photo Frame opens, excluding hidden photos
+  const isNewPhoto = React.useCallback(
+    (id: string) => {
+      const m = photoMeta[id];
+      if (!m?.ingested_at) return false;
+      const ageMs = Date.now() - new Date(`${m.ingested_at}Z`).getTime();
+      return ageMs >= 0 && ageMs < 48 * 60 * 60 * 1000;
+    },
+    [photoMeta]
+  );
+
+  // Build playlist: filter hidden/blurry/duplicate, boost new (<48h) photos, and apply shuffle or chronological order
   const activePhotoPool = useMemo(() => {
-    const copy = rawPhotoPool.filter((p) => !hiddenIds.has(p.id));
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
+    const filtered = rawPhotoPool.filter((p) => {
+      if (hiddenIds.has(p.id)) return false;
+      if (filterQuality) {
+        const m = photoMeta[p.id];
+        if (m && (m.is_blurry || m.is_duplicate)) return false;
+      }
+      return true;
+    });
+
+    if (playOrder === 'chronological') {
+      const sorted = [...filtered].sort((a, b) => a.name.localeCompare(b.name));
+      const fresh = sorted.filter((p) => isNewPhoto(p.id));
+      const rest = sorted.filter((p) => !isNewPhoto(p.id));
+      return [...fresh, ...rest];
     }
-    return copy;
-  }, [rawPhotoPool, mode, hiddenIds]);
+
+    const fresh = filtered.filter((p) => isNewPhoto(p.id));
+    const rest = filtered.filter((p) => !isNewPhoto(p.id));
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    return [...fresh, ...rest];
+  }, [rawPhotoPool, mode, hiddenIds, filterQuality, photoMeta, playOrder, isNewPhoto]);
 
   useEffect(() => {
     setPhotoIdx(0);
@@ -222,7 +274,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
   useEffect(() => {
     if (mode !== 'photos' && mode !== 'newspaper') return;
     if (mode === 'photos' && isPaused) return;
-    const ms = Math.max(5, intervalSeconds || 15) * 1000;
+    const ms = Math.max(5, customIntervalSec || intervalSeconds || 15) * 1000;
     const t = setInterval(() => {
       if (activePhotoPool.length > 0) {
         goNext();
@@ -232,7 +284,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
       }
     }, ms);
     return () => clearInterval(t);
-  }, [mode, activePhotoPool.length, intervalSeconds, isPaused, goNext]);
+  }, [mode, activePhotoPool.length, intervalSeconds, customIntervalSec, isPaused, goNext]);
 
   useEffect(() => {
     if (!showControls) return;
@@ -1068,6 +1120,11 @@ export const ScreensaverOverlay: React.FC<Props> = ({
             src={photoUrl(currentPhoto.id)}
             alt={currentPhoto.name}
             className="screensaver-img"
+            style={{
+              objectPosition: photoMeta[currentPhoto.id]
+                ? `${photoMeta[currentPhoto.id].focal_x}% ${photoMeta[currentPhoto.id].focal_y}%`
+                : '50% 35%',
+            }}
             onLoad={(e) => {
               const img = e.currentTarget;
               if (!dimensionsMap[currentPhoto.id]) {
@@ -1140,6 +1197,27 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                 🙈 Hide
               </button>
             )}
+            <button
+              type="button"
+              className="screensaver-ctrl-btn"
+              onClick={() => setPlayOrder((o) => (o === 'shuffle' ? 'chronological' : 'shuffle'))}
+            >
+              {playOrder === 'shuffle' ? '🔀 Shuffle' : '📅 Chronological'}
+            </button>
+            <button
+              type="button"
+              className="screensaver-ctrl-btn"
+              onClick={() => setCustomIntervalSec((s) => (s === 10 ? 15 : s === 15 ? 30 : 10))}
+            >
+              ⏱ {customIntervalSec}s
+            </button>
+            <button
+              type="button"
+              className="screensaver-ctrl-btn"
+              onClick={() => setFilterQuality((f) => !f)}
+            >
+              {filterQuality ? '✨ Smart Filter: On' : '✨ Smart Filter: Off'}
+            </button>
           </div>
           <button
             type="button"
@@ -1170,6 +1248,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
               }}
             >
               ✦ {currentPhoto?.label || currentPhoto?.name.replace(/\.[^.]+$/, '')}
+              {currentPhoto && isNewPhoto(currentPhoto.id) ? ' · New' : ''}
               {isPaused ? ' · Paused' : ''} ✦
             </div>
           )}

@@ -325,6 +325,19 @@ export function initDatabase() {
       group_id TEXT PRIMARY KEY,
       used_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS photo_metadata (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      album TEXT NOT NULL DEFAULT '',
+      focal_x REAL NOT NULL DEFAULT 50,
+      focal_y REAL NOT NULL DEFAULT 35,
+      sharpness REAL NOT NULL DEFAULT 100,
+      phash TEXT NOT NULL DEFAULT '',
+      is_blurry INTEGER NOT NULL DEFAULT 0,
+      is_duplicate INTEGER NOT NULL DEFAULT 0,
+      ingested_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   seedDefaults();

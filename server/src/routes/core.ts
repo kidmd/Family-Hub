@@ -9,6 +9,7 @@ import {
   runOnThisDayScan,
   saveUploadedPhoto,
 } from '../services/photos.js';
+import { analyzeAndStorePhoto, getPhotoMetadataMap } from '../services/photoAnalyzer.js';
 import { getCompanionQrInfo } from '../services/network.js';
 import { expireStaleLiveBubbleHockeyGames, getSportsStatuses, invalidateSportsCache } from '../services/sports.js';
 import { broadcastHubEvent } from '../services/hubEvents.js';
@@ -119,6 +120,10 @@ coreRouter.get('/photos', async (req, res) => {
   res.json(await listNasPhotosAsync(force));
 });
 
+coreRouter.get('/photos/metadata', (_req, res) => {
+  res.json({ metadata: getPhotoMetadataMap() });
+});
+
 coreRouter.get('/photos/on-this-day', (req, res) => {
   const force = req.query.refresh === '1';
   res.json(getOnThisDaySnapshot(force));
@@ -145,6 +150,10 @@ coreRouter.post('/photos/upload', async (req, res) => {
         base64: String(f.base64),
       });
       saved.push(result);
+      const uploadedPath = resolveNasPhotoPath(result.id);
+      if (uploadedPath) {
+        analyzeAndStorePhoto(result.id, result.name, uploadedPath, 'Uploaded').catch(() => {});
+      }
     }
     if (saved.length > 0) {
       broadcastHubEvent({ type: 'photos_update' });
