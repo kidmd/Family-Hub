@@ -5,7 +5,12 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { dataDir, getSetting, setSetting } from '../db/database.js';
 
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.webm']);
 const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.mp4', '.mov', '.webm']);
+
+function isVideoPath(filePath: string): boolean {
+  return VIDEO_EXTENSIONS.has(path.extname(filePath).toLowerCase());
+}
 
 export interface OnThisDayPhoto {
   id: string;
@@ -34,7 +39,15 @@ interface PhotoEntry {
   label?: string;
 }
 
-let cachedList: { root: string; photos: { id: string; name: string }[]; scannedAt: number } | null = null;
+let cachedList: {
+  root: string;
+  photos: { id: string; name: string }[];
+  photoAccessible: boolean;
+  photoError?: string;
+  videoAccessible: boolean;
+  videoError?: string;
+  scannedAt: number;
+} | null = null;
 let cachedOnThisDay: {
   root: string;
   dateKey: string;
@@ -88,6 +101,7 @@ function shuffle<T>(arr: T[]): T[] {
  * and comparing each pixel against its right neighbor.
  */
 async function computeDHash(filePath: string): Promise<bigint | null> {
+  if (isVideoPath(filePath)) return null;
   try {
     const raw = await sharp(filePath, { failOn: 'none' })
       .rotate()
@@ -211,7 +225,9 @@ async function walkPhotosAsync(
   out: PhotoEntry[],
   limit: number,
   maxDepth = 3,
-  depth = 0
+  depth = 0,
+  idPrefix = '',
+  allowedExts: Set<string> = ALLOWED_EXTENSIONS
 ) {
   if (out.length >= limit || depth > maxDepth) return;
   let entries: fs.Dirent[];
@@ -229,17 +245,17 @@ async function walkPhotosAsync(
     const fullPath = path.join(currentDir, entry.name);
     if (entry.isFile()) {
       const ext = path.extname(entry.name).toLowerCase();
-      if (ALLOWED_EXTENSIONS.has(ext)) {
+      if (allowedExts.has(ext)) {
         const relativePath = path.relative(rootDir, fullPath);
         out.push({
-          id: Buffer.from(relativePath).toString('base64url'),
+          id: `${idPrefix}${Buffer.from(relativePath).toString('base64url')}`,
           name: entry.name,
           relativePath,
           fullPath,
         });
       }
     } else if (entry.isDirectory() && depth < maxDepth) {
-      await walkPhotosAsync(rootDir, fullPath, out, limit, maxDepth, depth + 1);
+      await walkPhotosAsync(rootDir, fullPath, out, limit, maxDepth, depth + 1, idPrefix, allowedExts);
     }
   }
 }
@@ -302,15 +318,19 @@ function loadDiskCache(folder: string, dateKey: string) {
 }
 
 export async function runOnThisDayScan(forceRefresh = false, targetDate?: Date): Promise<OnThisDayResult> {
-  const folder = getSetting('nas_photo_path', '').trim();
-  if (!folder) return { configured: false, accessible: false, scanning: false, mode: 'archive', photos: [] };
+  const photoFolder = getSetting('nas_photo_path', '').trim();
+  const videoFolder = getSetting('nas_video_path', '').trim();
+  if (!photoFolder && !videoFolder) {
+    return { configured: false, accessible: false, scanning: false, mode: 'archive', photos: [] };
+  }
+  const rootKey = `${photoFolder}|${videoFolder}`;
 
   const todayKey = getTodayDateKey().dateKey;
   const { dateKey, targetMonth, targetDay } = getDateKeyFor(targetDate || new Date());
   const isTomorrowPrewarm = dateKey !== todayKey;
 
   if (!forceRefresh && !isTomorrowPrewarm) {
-    if (cachedOnThisDay && cachedOnThisDay.root === folder && cachedOnThisDay.dateKey === dateKey) {
+    if (cachedOnThisDay && cachedOnThisDay.root === rootKey && cachedOnThisDay.dateKey === dateKey) {
       return {
         configured: true,
         accessible: true,
@@ -319,7 +339,7 @@ export async function runOnThisDayScan(forceRefresh = false, targetDate?: Date):
         photos: cachedOnThisDay.photos,
       };
     }
-    const disk = loadDiskCache(folder, dateKey);
+    const disk = loadDiskCache(rootKey, dateKey);
     if (disk) {
       cachedOnThisDay = disk;
       pruneOldPhotoCaches(dateKey).catch(() => {});
@@ -346,38 +366,63 @@ export async function runOnThisDayScan(forceRefresh = false, targetDate?: Date):
 
   scanningOnThisDay = true;
   try {
-    let topEntries: fs.Dirent[];
-    try {
-      topEntries = await fsp.readdir(folder, { withFileTypes: true });
-    } catch {
-      return { configured: true, accessible: false, scanning: false, mode: 'archive', photos: [] };
-    }
-
-    const yearDirs = topEntries.filter((e) => e.isDirectory() && /^(19\d{2}|20\d{2})$/.test(e.name));
     const candidates: { entry: PhotoEntry; folderYear: number | null }[] = [];
+    let anyFolderAccessible = false;
 
-    if (yearDirs.length > 0) {
-      // Scan matching month folders across all years in parallel!
-      await mapWithConcurrency(yearDirs, 8, async (yd) => {
-        const yNum = Number(yd.name);
-        const yearPath = path.join(folder, yd.name);
-        let subEntries: fs.Dirent[] = [];
-        try {
-          subEntries = await fsp.readdir(yearPath, { withFileTypes: true });
-        } catch {
-          return;
-        }
-        const monthDirs = subEntries.filter((s) => s.isDirectory() && folderMatchesMonth(s.name, targetMonth));
-        for (const md of monthDirs) {
-          const found: PhotoEntry[] = [];
-          await walkPhotosAsync(folder, path.join(yearPath, md.name), found, 180, 2);
-          for (const f of found) candidates.push({ entry: f, folderYear: yNum });
-        }
-      });
-    } else {
-      const found: PhotoEntry[] = [];
-      await walkPhotosAsync(folder, folder, found, 160, 2);
-      for (const f of found) candidates.push({ entry: f, folderYear: null });
+    const scanFolderRoot = async (
+      folderPath: string,
+      idPrefix: string,
+      allowedExts: Set<string>,
+      perMonthLimit: number,
+      flatLimit: number
+    ) => {
+      if (!folderPath) return;
+      let topEntries: fs.Dirent[];
+      try {
+        topEntries = await fsp.readdir(folderPath, { withFileTypes: true });
+        anyFolderAccessible = true;
+      } catch {
+        return;
+      }
+
+      const yearDirs = topEntries.filter((e) => e.isDirectory() && /^(19\d{2}|20\d{2})$/.test(e.name));
+      if (yearDirs.length > 0) {
+        // Scan matching month folders across all years in parallel!
+        await mapWithConcurrency(yearDirs, 8, async (yd) => {
+          const yNum = Number(yd.name);
+          const yearPath = path.join(folderPath, yd.name);
+          let subEntries: fs.Dirent[] = [];
+          try {
+            subEntries = await fsp.readdir(yearPath, { withFileTypes: true });
+          } catch {
+            return;
+          }
+          const monthDirs = subEntries.filter((s) => s.isDirectory() && folderMatchesMonth(s.name, targetMonth));
+          if (monthDirs.length > 0) {
+            for (const md of monthDirs) {
+              const found: PhotoEntry[] = [];
+              await walkPhotosAsync(folderPath, path.join(yearPath, md.name), found, perMonthLimit, 2, 0, idPrefix, allowedExts);
+              for (const f of found) candidates.push({ entry: f, folderYear: yNum });
+            }
+          } else {
+            // Year folder without month subfolders (common for videography folders)
+            const found: PhotoEntry[] = [];
+            await walkPhotosAsync(folderPath, yearPath, found, Math.min(perMonthLimit, 40), 2, 0, idPrefix, allowedExts);
+            for (const f of found) candidates.push({ entry: f, folderYear: yNum });
+          }
+        });
+      } else {
+        const found: PhotoEntry[] = [];
+        await walkPhotosAsync(folderPath, folderPath, found, flatLimit, 2, 0, idPrefix, allowedExts);
+        for (const f of found) candidates.push({ entry: f, folderYear: null });
+      }
+    };
+
+    await scanFolderRoot(photoFolder, '', ALLOWED_EXTENSIONS, 180, 160);
+    await scanFolderRoot(videoFolder, 'video:', VIDEO_EXTENSIONS, 40, 60);
+
+    if (!anyFolderAccessible) {
+      return { configured: true, accessible: false, scanning: false, mode: 'archive', photos: [] };
     }
 
     // Parallel fast date extraction (24 concurrent stat calls over SMB!)
@@ -477,7 +522,7 @@ export async function runOnThisDayScan(forceRefresh = false, targetDate?: Date):
       chosen = await selectVisuallyDistinctByYear(fallbackPool, 12, 60);
     }
 
-    const payload = { root: folder, dateKey, mode, photos: chosen };
+    const payload = { root: rootKey, dateKey, mode, photos: chosen };
     if (isTomorrowPrewarm) {
       setSetting('on_this_day_next_cache', JSON.stringify(payload));
     } else {
@@ -556,10 +601,12 @@ function mergeSharedWithArchive(shared: OnThisDayPhoto[], archive: OnThisDayPhot
 }
 
 export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
-  const folder = getSetting('nas_photo_path', '').trim();
+  const photoFolder = getSetting('nas_photo_path', '').trim();
+  const videoFolder = getSetting('nas_video_path', '').trim();
+  const rootKey = `${photoFolder}|${videoFolder}`;
   const recentShared = getRecentSharedPhotosSync(SHARED_DISPLAY_DAYS);
 
-  if (!folder) {
+  if (!photoFolder && !videoFolder) {
     if (recentShared.length > 0) {
       return { configured: true, accessible: true, scanning: false, mode: 'archive', photos: recentShared };
     }
@@ -569,7 +616,7 @@ export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
   const { dateKey } = getTodayDateKey();
 
   if (!forceRefresh) {
-    if (cachedOnThisDay && cachedOnThisDay.root === folder && cachedOnThisDay.dateKey === dateKey) {
+    if (cachedOnThisDay && cachedOnThisDay.root === rootKey && cachedOnThisDay.dateKey === dateKey) {
       return {
         configured: true,
         accessible: true,
@@ -578,7 +625,7 @@ export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
         photos: mergeSharedWithArchive(recentShared, cachedOnThisDay.photos),
       };
     }
-    const disk = loadDiskCache(folder, dateKey);
+    const disk = loadDiskCache(rootKey, dateKey);
     if (disk) {
       cachedOnThisDay = disk;
       pruneOldPhotoCaches(dateKey).catch(() => {});
@@ -649,59 +696,124 @@ export async function listNasPhotosAsync(forceRefresh = false): Promise<{
   path: string;
   accessible: boolean;
   error?: string;
+  videoConfigured: boolean;
+  videoPath: string;
+  videoAccessible: boolean;
+  videoError?: string;
+  photoCount: number;
+  videoCount: number;
   photos: { id: string; name: string }[];
 }> {
-  const folder = getSetting('nas_photo_path', '').trim();
+  const photoFolder = getSetting('nas_photo_path', '').trim();
+  const videoFolder = getSetting('nas_video_path', '').trim();
+  const rootKey = `${photoFolder}|${videoFolder}`;
   const recentShared = getRecentSharedPhotosSync(SHARED_DISPLAY_DAYS).map((p) => ({ id: p.id, name: p.name }));
 
-  if (!folder) {
+  if (!photoFolder && !videoFolder) {
     if (recentShared.length > 0) {
-      return { configured: true, path: SHARED_PHOTOS_ROOT, accessible: true, photos: shuffle(recentShared) };
-    }
-    return { configured: false, path: '', accessible: false, photos: [] };
-  }
-
-  if (!forceRefresh && cachedList && cachedList.root === folder && Date.now() - cachedList.scannedAt < 30 * 60 * 1000) {
-    const nasOnly = cachedList.photos.filter((p) => !p.id.startsWith('shared:') && !p.id.startsWith('local:'));
-    return {
-      configured: true,
-      path: folder,
-      accessible: true,
-      photos: shuffle([...recentShared, ...nasOnly]),
-    };
-  }
-
-  let topEntries: fs.Dirent[];
-  try {
-    topEntries = await fsp.readdir(folder, { withFileTypes: true });
-  } catch {
-    if (recentShared.length > 0) {
-      return { configured: true, path: folder, accessible: true, photos: shuffle(recentShared) };
+      return {
+        configured: true,
+        path: SHARED_PHOTOS_ROOT,
+        accessible: true,
+        videoConfigured: false,
+        videoPath: '',
+        videoAccessible: false,
+        photoCount: recentShared.filter((p) => !isVideoPath(p.name)).length,
+        videoCount: recentShared.filter((p) => isVideoPath(p.name)).length,
+        photos: shuffle(recentShared),
+      };
     }
     return {
-      configured: true,
-      path: folder,
+      configured: false,
+      path: '',
       accessible: false,
-      error: `Folder not found or unreachable: ${folder}`,
+      videoConfigured: false,
+      videoPath: '',
+      videoAccessible: false,
+      photoCount: 0,
+      videoCount: 0,
       photos: [],
     };
   }
 
-  const found: PhotoEntry[] = [];
-  const yearDirs = topEntries.filter((e) => e.isDirectory() && /^(19\d{2}|20\d{2})$/.test(e.name));
-  if (yearDirs.length > 0) {
-    await mapWithConcurrency(shuffle(yearDirs).slice(0, 8), 4, async (yd) => {
-      const sample: PhotoEntry[] = [];
-      await walkPhotosAsync(folder, path.join(folder, yd.name), sample, 20, 2);
-      found.push(...sample);
-    });
-  } else {
-    await walkPhotosAsync(folder, folder, found, 120, 2);
+  if (!forceRefresh && cachedList && cachedList.root === rootKey && Date.now() - cachedList.scannedAt < 30 * 60 * 1000) {
+    const nasOnly = cachedList.photos.filter((p) => !p.id.startsWith('shared:') && !p.id.startsWith('local:'));
+    const combined = [...recentShared, ...nasOnly];
+    return {
+      configured: Boolean(photoFolder),
+      path: photoFolder,
+      accessible: cachedList.photoAccessible,
+      error: cachedList.photoError,
+      videoConfigured: Boolean(videoFolder),
+      videoPath: videoFolder,
+      videoAccessible: cachedList.videoAccessible,
+      videoError: cachedList.videoError,
+      photoCount: combined.filter((p) => !isVideoPath(p.name)).length,
+      videoCount: combined.filter((p) => isVideoPath(p.name)).length,
+      photos: shuffle(combined),
+    };
   }
 
-  const nasPhotos = found.map((p) => ({ id: p.id, name: p.name }));
-  cachedList = { root: folder, photos: nasPhotos, scannedAt: Date.now() };
-  return { configured: true, path: folder, accessible: true, photos: shuffle([...recentShared, ...nasPhotos]) };
+  const scanSample = async (
+    folderPath: string,
+    idPrefix: string,
+    allowedExts: Set<string>,
+    perYearCap: number,
+    flatCap: number
+  ): Promise<{ accessible: boolean; error?: string; items: { id: string; name: string }[] }> => {
+    if (!folderPath) return { accessible: false, items: [] };
+    let topEntries: fs.Dirent[];
+    try {
+      topEntries = await fsp.readdir(folderPath, { withFileTypes: true });
+    } catch {
+      return { accessible: false, error: `Folder not found or unreachable: ${folderPath}`, items: [] };
+    }
+
+    const found: PhotoEntry[] = [];
+    const yearDirs = topEntries.filter((e) => e.isDirectory() && /^(19\d{2}|20\d{2})$/.test(e.name));
+    if (yearDirs.length > 0) {
+      await mapWithConcurrency(shuffle(yearDirs).slice(0, 8), 4, async (yd) => {
+        const sample: PhotoEntry[] = [];
+        await walkPhotosAsync(folderPath, path.join(folderPath, yd.name), sample, perYearCap, 2, 0, idPrefix, allowedExts);
+        found.push(...sample);
+      });
+    } else {
+      await walkPhotosAsync(folderPath, folderPath, found, flatCap, 2, 0, idPrefix, allowedExts);
+    }
+
+    return { accessible: true, items: found.map((p) => ({ id: p.id, name: p.name })) };
+  };
+
+  const [photoRes, videoRes] = await Promise.all([
+    scanSample(photoFolder, '', ALLOWED_EXTENSIONS, 20, 120),
+    scanSample(videoFolder, 'video:', VIDEO_EXTENSIONS, 12, 60),
+  ]);
+
+  const nasMedia = [...photoRes.items, ...videoRes.items];
+  cachedList = {
+    root: rootKey,
+    photos: nasMedia,
+    photoAccessible: photoRes.accessible,
+    photoError: photoRes.error,
+    videoAccessible: videoRes.accessible,
+    videoError: videoRes.error,
+    scannedAt: Date.now(),
+  };
+
+  const combined = [...recentShared, ...nasMedia];
+  return {
+    configured: Boolean(photoFolder),
+    path: photoFolder,
+    accessible: photoFolder ? photoRes.accessible : recentShared.length > 0,
+    error: photoRes.error,
+    videoConfigured: Boolean(videoFolder),
+    videoPath: videoFolder,
+    videoAccessible: videoRes.accessible,
+    videoError: videoRes.error,
+    photoCount: combined.filter((p) => !isVideoPath(p.name)).length,
+    videoCount: combined.filter((p) => isVideoPath(p.name)).length,
+    photos: shuffle(combined),
+  };
 }
 
 export function resolveNasPhotoPath(id: string): string | null {
@@ -722,6 +834,20 @@ export function resolveNasPhotoPath(id: string): string | null {
       const name = Buffer.from(id.slice('local:'.length), 'base64url').toString('utf8');
       const resolvedRoot = path.resolve(LEGACY_UPLOADED_ROOT);
       const resolvedFile = path.resolve(resolvedRoot, name);
+      if (!resolvedFile.startsWith(resolvedRoot)) return null;
+      if (!fs.existsSync(resolvedFile)) return null;
+      return resolvedFile;
+    } catch {
+      return null;
+    }
+  }
+  if (id.startsWith('video:')) {
+    const videoFolder = getSetting('nas_video_path', '').trim();
+    if (!videoFolder) return null;
+    try {
+      const rel = Buffer.from(id.slice('video:'.length), 'base64url').toString('utf8');
+      const resolvedRoot = path.resolve(videoFolder);
+      const resolvedFile = path.resolve(resolvedRoot, rel);
       if (!resolvedFile.startsWith(resolvedRoot)) return null;
       if (!fs.existsSync(resolvedFile)) return null;
       return resolvedFile;
@@ -844,8 +970,9 @@ export async function getCachedEnhancedPhotoPath(id: string, targetDateKey?: str
   const sourcePath = resolveNasPhotoPath(id);
   if (!sourcePath) return null;
 
-  // Serve animated GIFs untouched so we don't freeze animation
-  if (path.extname(sourcePath).toLowerCase() === '.gif') {
+  // Serve animated GIFs and videos untouched (no sharp decode/re-encode)
+  const ext = path.extname(sourcePath).toLowerCase();
+  if (ext === '.gif' || VIDEO_EXTENSIONS.has(ext)) {
     return sourcePath;
   }
 

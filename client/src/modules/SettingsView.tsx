@@ -265,7 +265,10 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
   };
 
   const testNasPath = async () => {
-    await api.put('/api/settings', { nas_photo_path: form.nas_photo_path });
+    await api.put('/api/settings', {
+      nas_photo_path: form.nas_photo_path || '',
+      nas_video_path: form.nas_video_path || '',
+    });
     const res = await api.get<PhotoStatus>('/api/photos?refresh=1');
     setPhotoStatus(res);
     onRefreshAll();
@@ -1126,11 +1129,11 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             <FolderOpen size={18} className="gold-sparkle" /> NAS Photo Frame & Sleep Mode
           </h3>
           <label className="stack" style={{ gap: 6 }}>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>NAS / Local Photo Folder Path</span>
+            <span style={{ fontSize: 13, fontWeight: 600 }}>NAS / Local Photography Folder Path</span>
             <div className="row">
               <input
                 className="input"
-                placeholder="e.g. \\NAS\Photos\FamilyFrame or C:\Photos"
+                placeholder="e.g. \\NAS\Photography or C:\Photos"
                 value={form.nas_photo_path || ''}
                 onChange={(e) => setForm({ ...form, nas_photo_path: e.target.value })}
               />
@@ -1147,8 +1150,36 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                 }}
               >
                 {photoStatus.accessible
-                  ? `✓ Found ${photoStatus.photos.length} photos in folder`
+                  ? `✓ Found ${photoStatus.photoCount ?? photoStatus.photos.length} photos in folder`
                   : photoStatus.error}
+              </span>
+            )}
+          </label>
+
+          <label className="stack" style={{ gap: 6 }}>
+            <span style={{ fontSize: 13, fontWeight: 600 }}>NAS / Local Videography Folder Path (optional)</span>
+            <div className="row">
+              <input
+                className="input"
+                placeholder="e.g. \\NAS\Videography or C:\Videos"
+                value={form.nas_video_path || ''}
+                onChange={(e) => setForm({ ...form, nas_video_path: e.target.value })}
+              />
+              <button className="btn" onClick={testNasPath}>
+                Test
+              </button>
+            </div>
+            {photoStatus?.videoConfigured && (
+              <span
+                style={{
+                  fontSize: 12,
+                  color: photoStatus.videoAccessible ? 'var(--success)' : 'var(--danger)',
+                  fontWeight: 600,
+                }}
+              >
+                {photoStatus.videoAccessible
+                  ? `✓ Found ${photoStatus.videoCount ?? 0} video clips (.mp4 / .mov / .webm)`
+                  : photoStatus.videoError}
               </span>
             )}
           </label>

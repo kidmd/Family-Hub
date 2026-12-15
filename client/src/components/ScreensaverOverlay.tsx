@@ -207,6 +207,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
   const activePhotoPool = useMemo(() => {
     const filtered = rawPhotoPool.filter((p) => {
       if (hiddenIds.has(p.id)) return false;
+      if (mode === 'newspaper' && isVideoFile(p.name)) return false;
       if (filterQuality) {
         const m = photoMeta[p.id];
         if (m && (m.is_blurry || m.is_duplicate)) return false;

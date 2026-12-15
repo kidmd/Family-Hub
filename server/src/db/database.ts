@@ -370,6 +370,7 @@ function seedDefaults() {
     weather_lon: '-81.3792',
     weather_units: 'fahrenheit',
     nas_photo_path: '',
+    nas_video_path: '',
     screensaver_idle_minutes: '10',
     screensaver_interval_seconds: '15',
     screensaver_style: 'newspaper',

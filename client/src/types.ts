@@ -6,6 +6,7 @@ export interface Settings {
   weather_lon: string;
   weather_units: 'fahrenheit' | 'celsius' | string;
   nas_photo_path: string;
+  nas_video_path?: string;
   screensaver_idle_minutes: string;
   screensaver_interval_seconds: string;
   sleep_enabled: string;
@@ -241,6 +242,12 @@ export interface PhotoStatus {
   path: string;
   accessible: boolean;
   error?: string;
+  videoConfigured?: boolean;
+  videoPath?: string;
+  videoAccessible?: boolean;
+  videoError?: string;
+  photoCount?: number;
+  videoCount?: number;
   photos: { id: string; name: string }[];
 }
 
