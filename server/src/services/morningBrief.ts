@@ -1,4 +1,5 @@
 import { db, getSetting } from '../db/database.js';
+import { formatEventForAssistant, getVisibleEventsForDate } from './calendarDisplay.js';
 import { getSportsStatuses } from './sports.js';
 import { recordGeminiUsage } from './usageTracker.js';
 import { getWeather } from './weather.js';
@@ -17,12 +18,6 @@ export interface MorningBriefResult {
 function getTodayIso(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function formatTimeShort(iso: string): string {
-  const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return '';
-  return dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
 function daysBetween(fromIso: string, toIso: string): number {
@@ -64,28 +59,9 @@ export async function generateMorningBrief(): Promise<MorningBriefResult> {
     weatherLine = parts.join(', ') + '.';
   }
 
-  // 2. Calendar Events
-  const eventRows = db
-    .prepare(
-      `SELECT ce.title, ce.start_time, ce.all_day, ce.location, fm.name as member_name
-       FROM calendar_events ce
-       LEFT JOIN family_members fm ON fm.id = ce.member_id
-       WHERE substr(ce.start_time, 1, 10) = ?
-       ORDER BY ce.all_day DESC, ce.start_time ASC`
-    )
-    .all(today) as {
-      title: string;
-      start_time: string;
-      all_day: number;
-      location: string;
-      member_name: string | null;
-    }[];
-
-  const eventLines = eventRows.map((ev) => {
-    const who = ev.member_name ? ` (${ev.member_name})` : '';
-    const when = ev.all_day ? 'All day' : formatTimeShort(ev.start_time);
-    return `${when}: ${ev.title}${who}`;
-  });
+  // 2. Calendar Events (exact same filtered & formatted events as the Calendar page)
+  const eventRows = getVisibleEventsForDate(today);
+  const eventLines = eventRows.map((ev) => formatEventForAssistant(ev));
 
   // 3. Sporting Events (live, recent finals, or playing today)
   const sportsHighlights: string[] = [];

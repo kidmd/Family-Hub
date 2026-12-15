@@ -1,4 +1,10 @@
 import { db, getSetting, setSetting } from '../db/database.js';
+import {
+  formatEventForAssistant,
+  getVisibleCalendarEvents,
+  getVisibleEventsForDate,
+  toLocalDateStr,
+} from './calendarDisplay.js';
 import { getGoogleStatus, pushCreateEventToGoogle } from './googleCalendar.js';
 import { generateMorningBrief } from './morningBrief.js';
 import {
@@ -666,7 +672,12 @@ async function buildHubContext(): Promise<string> {
   const today = getTodayIso();
   const in7DaysDate = new Date();
   in7DaysDate.setDate(in7DaysDate.getDate() + 7);
-  const in7DaysIso = `${in7DaysDate.getFullYear()}-${String(in7DaysDate.getMonth() + 1).padStart(2, '0')}-${String(in7DaysDate.getDate()).padStart(2, '0')}`;
+  const in7DaysIso = toLocalDateStr(in7DaysDate);
+
+  const prevDayDate = new Date();
+  prevDayDate.setDate(prevDayDate.getDate() - 1);
+  const in15DaysDate = new Date();
+  in15DaysDate.setDate(in15DaysDate.getDate() + 15);
 
   const nowStr = new Date().toLocaleString();
   const hubName = getSetting('hub_name', 'Our Family Hub');
@@ -674,35 +685,28 @@ async function buildHubContext(): Promise<string> {
   const members = db.prepare('SELECT name FROM family_members ORDER BY sort_order ASC, id ASC').all() as { name: string }[];
   const stores = db.prepare('SELECT id, name FROM custom_lists ORDER BY sort_order ASC').all() as { id: number; name: string }[];
 
-  const upcomingEvents = db
-    .prepare(
-      `SELECT ce.title, ce.start_time, ce.all_day, ce.location, fm.name as member_name
-       FROM calendar_events ce
-       LEFT JOIN family_members fm ON fm.id = ce.member_id
-       WHERE substr(ce.start_time, 1, 10) >= ? AND substr(ce.start_time, 1, 10) <= ?
-       ORDER BY ce.start_time ASC
-       LIMIT 35`
-    )
-    .all(today, in7DaysIso) as {
-      title: string;
-      start_time: string;
-      all_day: number;
-      location: string;
-      member_name: string | null;
-    }[];
+  // Pull the exact same filtered, deduplicated, and formatted events shown on the Calendar page
+  const visibleEvents = getVisibleCalendarEvents({
+    start: toLocalDateStr(prevDayDate),
+    end: `${toLocalDateStr(in15DaysDate)}T23:59:59.999Z`,
+  });
 
-  const todayEvents = upcomingEvents.filter((e) => e.start_time.slice(0, 10) === today);
-  const laterEvents = upcomingEvents.filter((e) => e.start_time.slice(0, 10) > today);
+  const todayEvents = getVisibleEventsForDate(today, visibleEvents);
+  const todayEventLines = todayEvents.map((e) => formatEventForAssistant(e, { includeLocation: true }));
 
-  const formatEv = (e: (typeof upcomingEvents)[number], includeDate: boolean) => {
-    const who = e.member_name ? ` (${e.member_name})` : '';
-    const datePart = includeDate ? `${e.start_time.slice(0, 10)} ` : '';
-    const timePart = e.all_day
-      ? 'All day'
-      : new Date(e.start_time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-    const loc = e.location ? ` @ ${e.location}` : '';
-    return `${datePart}${timePart}: ${e.title}${who}${loc}`;
-  };
+  const laterEventLines: string[] = [];
+  for (let offset = 1; offset <= 14; offset++) {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    const iso = toLocalDateStr(d);
+    const weekday = d.toLocaleDateString('en-US', { weekday: 'short' });
+    const dayEvents = getVisibleEventsForDate(iso, visibleEvents);
+    for (const ev of dayEvents) {
+      laterEventLines.push(
+        formatEventForAssistant(ev, { includeLocation: true, datePrefix: `${weekday} ${iso}` })
+      );
+    }
+  }
 
   const mealRows = db
     .prepare('SELECT date, meal_name FROM meal_plan WHERE date >= ? AND date <= ? ORDER BY date ASC')
@@ -795,8 +799,8 @@ async function buildHubContext(): Promise<string> {
     `Current Local Date/Time: ${nowStr} (ISO date: ${today})`,
     `Family Members: ${members.map((m) => m.name).join(', ') || 'None added yet'}`,
     `Weather & Forecast: ${weatherLine}`,
-    `Today's Events: ${todayEvents.length ? todayEvents.map((e) => formatEv(e, false)).join('; ') : 'None'}`,
-    `Upcoming Events (Next 7 Days): ${laterEvents.length ? laterEvents.map((e) => formatEv(e, true)).join('; ') : 'None'}`,
+    `Today's Events: ${todayEventLines.length ? todayEventLines.join('; ') : 'None'}`,
+    `Upcoming Events (Next 14 Days): ${laterEventLines.length ? laterEventLines.join('; ') : 'None'}`,
     `Countdowns: ${countdownRows.length ? countdownRows.map((c) => `${c.title} (${c.target_date}${c.end_date ? ` to ${c.end_date}` : ''})`).join('; ') : 'None'}`,
     `Open To-Dos: ${todoLines.length ? todoLines.join('; ') : 'None'}`,
     `Shopping Stores: ${stores.map((s) => s.name).join(', ')}`,
@@ -1434,7 +1438,7 @@ function isHubContextQuestion(prompt: string): boolean {
       lower
     );
   if (needsWeb) return false;
-  return /\b(weather|forecast|rain|snow|temp|temperature|calendar|schedule|event|events|to-?do|todos|task|tasks|chore|chores|shopping|grocery|groceries|hy-?vee|target|menards|costco|list|dinner|meal|supper|countdown|disney|puzzle|crossword|connections|bulletin|note|iowa wild|wild|nebraska|huskers|notre dame|buffalo|bills|sabres|kings|ducks|dodgers|reinsvold|bubble hockey)\b/.test(
+  return /\b(weather|forecast|rain|snow|temp|temperature|calendar|schedule|event|events|call|on-?call|shift|shifts|busy|free|plans|happening|tomorrow|this week|next week|to-?do|todos|task|tasks|chore|chores|shopping|grocery|groceries|hy-?vee|target|menards|costco|list|dinner|meal|supper|countdown|disney|puzzle|crossword|connections|bulletin|note|iowa wild|wild|nebraska|huskers|notre dame|buffalo|bills|sabres|kings|ducks|dodgers|reinsvold|bubble hockey)\b/.test(
     lower
   );
 }
@@ -1487,6 +1491,7 @@ When the user asks about live sports, rankings, scores, current news, recent eve
 When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, pin a note, remember/forget a family fact, or set your name, ALWAYS call the matching tool function immediately.
 IMPORTANT: NEVER call add_todo, add_shopping_items, add_calendar_event, or set_meal when the user is ASKING a question (like "What is on Dad's to-do list?" or "Do we have anything on Hy-Vee?")—just answer directly from LIVE FAMILY CONTEXT!
 Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Costco, or another store.
+When answering questions about the calendar or call schedule, report ONLY the events listed in Today's Events / Upcoming Events using those exact concise titles (they already match the filtered Family Calendar page).
 Use the live family context and saved memories below (plus any recent conversation history) to answer follow-up questions accurately.
 
 LIVE FAMILY CONTEXT:
@@ -1511,6 +1516,7 @@ ${
     ? 'Use live Google Search when needed for sports standings, scores, news, weather, or current facts, and use the live family context, saved memories, and recent conversation history below for family or follow-up questions.'
     : 'Answer directly from the live family context, saved memories, and recent conversation history below.'
 }
+When answering questions about the calendar or call schedule, report ONLY the events listed in Today's Events / Upcoming Events using those exact concise titles (they already match the filtered Family Calendar page).
 
 LIVE FAMILY CONTEXT:
 ${liveContext}`,
@@ -1571,6 +1577,7 @@ When the user asks to add items to a shopping list, schedule an event, add a to-
 IMPORTANT: NEVER call add_todo, add_shopping_items, add_calendar_event, or set_meal when the user is ASKING a question (like "What is on the to-do list?")—just read the answer from LIVE FAMILY CONTEXT!
 If the user says anything that means goodbye or that they are done talking (such as "goodbye", "see you later", "that's enough for now", "I'm good", "all done", or "thanks, talk later"), call end_conversation with a warm, spontaneous farewell!
 Default grocery items to "Hy-Vee" unless the user specifies Target, Menards, Costco, or another store.
+When answering questions about the calendar or call schedule, report ONLY the events listed in Today's Events / Upcoming Events using those exact concise titles (they already match the filtered Family Calendar page).
 Use the live family context and saved memories below to answer questions accurately.
 
 LIVE FAMILY CONTEXT:

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { db, getSetting } from '../db/database.js';
+import { getVisibleCalendarEvents } from '../services/calendarDisplay.js';
 import {
   disconnectGoogle,
   getGoogleAuthUrl,
@@ -18,46 +19,9 @@ export const calendarRouter = Router();
 // --- Calendar Events ---
 calendarRouter.get('/events', (req, res) => {
   const { start, end } = req.query;
-  const baseQuery = `
-    SELECT e.*, c.summary AS calendar_summary
-    FROM calendar_events e
-    LEFT JOIN google_calendars c ON c.id = e.google_calendar_id
-    WHERE (e.google_calendar_id IS NULL OR COALESCE(c.selected, 1) = 1)
-      AND NOT (
-        lower(COALESCE(c.summary, '')) LIKE '%amion.com%'
-        AND (
-          lower(e.title) LIKE '%backup%'
-          OR lower(e.title) LIKE '%back-up%'
-          OR lower(e.title) LIKE '%backu-up%'
-          OR lower(e.title) LIKE '%simulation%'
-        )
-      )
-  `;
-  let rows;
-  if (start && end) {
-    rows = db
-      .prepare(
-        `${baseQuery}
-         AND e.end_time >= ? AND e.start_time <= ?
-         ORDER BY e.all_day DESC, e.start_time ASC`
-      )
-      .all(String(start), String(end));
-  } else {
-    rows = db.prepare(`${baseQuery} ORDER BY e.all_day DESC, e.start_time ASC`).all();
-  }
-
-  // Deduplicate identical Amion events synced from multiple subscribed Amion feeds
-  // (and ensure 24-hour shifts only appear once on their start day)
-  const seenAmion = new Set<string>();
-  const deduped = (rows as { title: string; start_time: string; calendar_summary?: string | null }[]).filter((ev) => {
-    const isAmion = (ev.calendar_summary || '').toLowerCase().includes('amion.com');
-    if (!isAmion) return true;
-    const key = `${ev.title.trim().toLowerCase()}::${ev.start_time.slice(0, 16)}`;
-    if (seenAmion.has(key)) return false;
-    seenAmion.add(key);
-    return true;
-  });
-
+  const deduped = getVisibleCalendarEvents(
+    start && end ? { start: String(start), end: String(end) } : undefined
+  );
   res.json(deduped);
 });
 
