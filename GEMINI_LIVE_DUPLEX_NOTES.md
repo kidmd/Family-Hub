@@ -64,4 +64,10 @@ Summary of design discussion for upgrading Penny's voice experience on the **N10
    - At the time cap, Penny announces she's switching to standard voice mode, closes the Live session, and hands off to `/api/assistant/ask` + Google Cloud TTS with full conversation context preserved.
 3. **Daily / monthly minute budget:**
    - Track Live Duplex seconds in `usageTracker.ts` with a configurable daily limit (e.g., 3 min/day). Once reached, new wake-word triggers automatically use the current low-cost STT + TTS pipeline until the next day.
-4. **Settings toggle:** Allow switching between Live Duplex mode and standard STT + TTS mode in Settings.
+4. **3-way voice mode toggle & dual API keys in Settings:**
+   - **Primary Gemini API Key:** Existing key (used for Standard mode and Paid Live Duplex).
+   - **Free-Tier Live Duplex API Key (optional):** Key from a separate, *unbilled* Google AI Studio project.
+   - **3-way selector** (in Settings and/or quick switcher in the voice modal):
+     - **Standard (STT + TTS):** Current ~$0/month pipeline.
+     - **Live Duplex (Free):** `gemini-live-duplex-1` using the unbilled Free-Tier key.
+     - **Live Duplex (Paid):** `gemini-live-duplex-1` using the billed key (with 60s cap / daily minute budget / auto-fallback to Standard).
