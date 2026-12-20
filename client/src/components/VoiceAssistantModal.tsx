@@ -288,6 +288,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
   };
 
   const toggleMic = () => {
+    if (liveDuplexActive) return;
     if (listeningRef.current) {
       stopAndSubmitVoice();
       return;
