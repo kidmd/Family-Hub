@@ -116,7 +116,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
             systemInstruction: {
               parts: [
                 {
-                  text: `Always speak and respond in English only.${accentNote} You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. After answering, do not end the conversation immediately—ask if there is anything else you can help with and wait for the user to reply or say goodbye.\n\n${hubContext}`,
+                  text: `Always speak and respond in English only.${accentNote} You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. After answering, ask if there is anything else you can help with. When the user says no, nothing else, that's all, or goodbye, say a single brief goodbye (e.g. 'Sounds good, bye!') and immediately call end_conversation in that same turn.\n\n${hubContext}`,
                 },
               ],
             },
