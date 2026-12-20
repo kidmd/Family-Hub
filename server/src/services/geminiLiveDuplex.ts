@@ -199,7 +199,10 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
       console.error('[LiveDuplex] upstream close:', code, reason?.toString());
       cleanup();
     });
-    upstreamWs.on('error', () => cleanup('fallback_standard'));
+    upstreamWs.on('error', (err) => {
+      console.error('[LiveDuplex] upstream error:', err);
+      cleanup('fallback_standard');
+    });
 
     clientWs.on('message', (raw) => {
       try {
