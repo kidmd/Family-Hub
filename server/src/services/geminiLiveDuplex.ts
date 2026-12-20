@@ -43,6 +43,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
 
     const startedAt = Date.now();
     let closed = false;
+    let pendingGoodbyeClose = false;
     const upstreamWs = new WebSocket(`${GEMINI_LIVE_WS_URL}?key=${encodeURIComponent(apiKey)}`);
 
     let warnTimer: NodeJS.Timeout | undefined;
@@ -163,16 +164,23 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
             functionResponses.push({
               id: fc.id,
               name: fc.name,
-              response: { result: toolOutput || 'Done' },
+              response:
+                fc.name === 'end_conversation'
+                  ? { result: 'Session ending. Say a brief friendly goodbye now.' }
+                  : { result: toolOutput || 'Done' },
             });
           }
           if (upstreamWs.readyState === WebSocket.OPEN) {
             upstreamWs.send(JSON.stringify({ toolResponse: { functionResponses } }));
           }
           if (msg.toolCall.functionCalls.some((fc: { name: string }) => fc.name === 'end_conversation')) {
-            setTimeout(() => cleanup(), 2500);
+            pendingGoodbyeClose = true;
+            setTimeout(() => cleanup(), 6000);
           }
           return;
+        }
+        if (pendingGoodbyeClose && msg?.serverContent?.turnComplete) {
+          setTimeout(() => cleanup(), 1800);
         }
         const parts = msg?.serverContent?.modelTurn?.parts;
         if (Array.isArray(parts)) {
