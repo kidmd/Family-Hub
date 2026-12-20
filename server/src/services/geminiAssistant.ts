@@ -215,6 +215,46 @@ export async function executeToolCall(
     };
   }
 
+  if (name === 'lookup_calendar_dates') {
+    const startStr = String(args.start_date || '').trim();
+    const endStr = String(args.end_date || startStr).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startStr) || !/^\d{4}-\d{2}-\d{2}$/.test(endStr)) {
+      return { toolOutput: { error: 'Provide start_date and optional end_date in YYYY-MM-DD format.' } };
+    }
+    const startDate = new Date(`${startStr}T00:00:00`);
+    const endDate = new Date(`${endStr}T00:00:00`);
+    const prevDay = new Date(startDate);
+    prevDay.setDate(prevDay.getDate() - 1);
+    const nextDay = new Date(endDate);
+    nextDay.setDate(nextDay.getDate() + 1);
+
+    const visibleEvents = getVisibleCalendarEvents({
+      start: toLocalDateStr(prevDay),
+      end: `${toLocalDateStr(nextDay)}T23:59:59.999Z`,
+    });
+
+    const lines: string[] = [];
+    const cur = new Date(startDate);
+    let safety = 0;
+    while (cur <= endDate && safety < 31) {
+      const iso = toLocalDateStr(cur);
+      const weekday = cur.toLocaleDateString('en-US', { weekday: 'short' });
+      const dayEvents = getVisibleEventsForDate(iso, visibleEvents);
+      for (const ev of dayEvents) {
+        lines.push(formatEventForAssistant(ev, { includeLocation: true, datePrefix: `${weekday} ${iso}` }));
+      }
+      cur.setDate(cur.getDate() + 1);
+      safety++;
+    }
+    return {
+      toolOutput: {
+        start_date: startStr,
+        end_date: endStr,
+        events: lines.length ? lines : ['No events found in this date range.'],
+      },
+    };
+  }
+
   if (name === 'add_shopping_items') {
     const store = String(args.store || 'Hy-Vee');
     const list = findStoreList(store);
@@ -868,6 +908,22 @@ export async function buildHubContext(): Promise<string> {
 export const GEMINI_TOOLS = [
   {
     functionDeclarations: [
+      {
+        name: 'lookup_calendar_dates',
+        description:
+          'Look up filtered Family Hub / Google Calendar events for any specific date or date range (up to 31 days), including dates more than 14 days in the future or in the past.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            start_date: { type: 'STRING', description: 'Start date in YYYY-MM-DD format.' },
+            end_date: {
+              type: 'STRING',
+              description: 'Optional end date in YYYY-MM-DD format (defaults to start_date).',
+            },
+          },
+          required: ['start_date'],
+        },
+      },
       {
         name: 'web_search',
         description:
