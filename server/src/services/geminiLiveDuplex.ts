@@ -70,8 +70,8 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
       if (clientWs.readyState === WebSocket.OPEN) clientWs.close();
     };
 
-    if (!isFree) {
-      // 50s wrap-up cue (Paid mode only)
+    if (!isFree && !isPreview) {
+      // 110s wrap-up cue (10 seconds before 120s cap in Paid mode)
       warnTimer = setTimeout(() => {
         if (upstreamWs.readyState === WebSocket.OPEN) {
           upstreamWs.send(
@@ -80,7 +80,11 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
                 turns: [
                   {
                     role: 'user',
-                    parts: [{ text: '[System note: Wrap up your response politely in the next few seconds.]' }],
+                    parts: [
+                      {
+                        text: '[System note: You have about 10 seconds left before this session closes. Briefly let the user know you are wrapping up and say goodbye.]',
+                      },
+                    ],
                   },
                 ],
                 turnComplete: true,
@@ -88,12 +92,12 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
             })
           );
         }
-      }, 50_000);
+      }, 110_000);
 
-      // 60s hard cap -> handoff to Standard mode (Paid mode only)
+      // 120s hard cap -> handoff to Standard mode (Paid mode only)
       capTimer = setTimeout(() => {
         cleanup('handoff_standard');
-      }, 60_000);
+      }, 120_000);
     }
 
     upstreamWs.on('open', async () => {
@@ -129,7 +133,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
                 {
                   text: isPreview
                     ? `You are Penny on the ${hubName}. Speak naturally in ${liveLocale}.`
-                    : `Always speak and respond in English (${liveLocale}) only. You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. For calendar dates beyond the next 14 days or in the past, use the lookup_calendar_dates tool to check the filtered family calendar. If information is still not available, say so honestly rather than guessing. After answering, ask if there is anything else you can help with. When the user says no, nothing else, that's all, or goodbye, say a single brief goodbye (e.g. 'Sounds good, bye!') and immediately call end_conversation in that same turn.\n\n${hubContext}`,
+                    : `Always speak and respond in English (${liveLocale}) only. You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. For calendar dates beyond the next 14 days or in the past, use the lookup_calendar_dates tool to check the filtered family calendar. If information is still not available, say so honestly rather than guessing. NEVER call end_conversation right after answering a question—always stay on the line and ask if there is anything else you can help with. ONLY call end_conversation AFTER the user explicitly says no, nothing else, that's all, or goodbye, and always say a brief friendly goodbye before ending.\n\n${hubContext}`,
                 },
               ],
             },
