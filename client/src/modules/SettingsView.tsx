@@ -569,6 +569,60 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                     <option value="Zubenelgenubi">Zubenelgenubi (Casual, Natural)</option>
                   </optgroup>
                 </select>
+                <select
+                  className="input"
+                  style={{ width: 'auto', minWidth: 150 }}
+                  value={(form as Record<string, string>).gemini_live_locale || 'en-US'}
+                  onChange={(e) => saveSettings({ gemini_live_locale: e.target.value } as Partial<Settings>)}
+                >
+                  <option value="en-US">US English (en-US)</option>
+                  <option value="en-GB">UK English (en-GB)</option>
+                  <option value="en-AU">Australian (en-AU)</option>
+                  <option value="en-IN">Indian English (en-IN)</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    const f = form as Record<string, string>;
+                    const voice = encodeURIComponent(f.gemini_live_voice || 'Aoede');
+                    const locale = encodeURIComponent(f.gemini_live_locale || 'en-US');
+                    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                    const ws = new WebSocket(
+                      `${proto}//${window.location.host}/api/live-duplex?preview=1&voice=${voice}&locale=${locale}`
+                    );
+                    const playCtx = new AudioContext();
+                    let nextPlayTime = 0;
+                    ws.onmessage = (evt) => {
+                      try {
+                        const msg = JSON.parse(evt.data);
+                        if (msg.type === 'audio' && msg.data) {
+                          const bin = atob(msg.data);
+                          const bytes = new Uint8Array(bin.length);
+                          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                          const pcm16 = new Int16Array(bytes.buffer);
+                          const float32 = new Float32Array(pcm16.length);
+                          for (let i = 0; i < pcm16.length; i++) float32[i] = pcm16[i] / 32768;
+                          const buf = playCtx.createBuffer(1, float32.length, 24000);
+                          buf.getChannelData(0).set(float32);
+                          const src = playCtx.createBufferSource();
+                          src.buffer = buf;
+                          src.connect(playCtx.destination);
+                          const startAt = Math.max(playCtx.currentTime + 0.01, nextPlayTime);
+                          src.start(startAt);
+                          nextPlayTime = startAt + buf.duration;
+                        }
+                      } catch {
+                        // ignore
+                      }
+                    };
+                    ws.onclose = () => {
+                      setTimeout(() => playCtx.close().catch(() => {}), 2500);
+                    };
+                  }}
+                >
+                  🔊 Test Voice
+                </button>
               </div>
             )}
             <input

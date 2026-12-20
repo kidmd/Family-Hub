@@ -11,12 +11,17 @@ const GEMINI_LIVE_WS_URL =
 export function attachGeminiLiveDuplex(server: http.Server): void {
   const wss = new WebSocketServer({ server, path: '/api/live-duplex' });
 
-  wss.on('connection', (clientWs) => {
+  wss.on('connection', (clientWs, req) => {
+    const reqUrl = new URL(req.url || '/api/live-duplex', 'http://localhost');
+    const isPreview = reqUrl.searchParams.get('preview') === '1';
+    const previewVoice = reqUrl.searchParams.get('voice') || '';
+    const previewLocale = reqUrl.searchParams.get('locale') || '';
+
     const voiceMode = getSetting('voice_mode', 'standard');
     const dailyLimitSec = Math.max(30, Number(getSetting('live_duplex_daily_limit_sec', '3600')) || 3600);
-    console.log('[LiveDuplex] connect:', { voiceMode, dailySec: getDailyLiveDuplexSeconds(), dailyLimitSec });
+    console.log('[LiveDuplex] connect:', { voiceMode, isPreview, dailySec: getDailyLiveDuplexSeconds(), dailyLimitSec });
 
-    if (voiceMode === 'standard') {
+    if (!isPreview && voiceMode === 'standard') {
       clientWs.send(JSON.stringify({ type: 'fallback_standard', reason: 'Standard mode active' }));
       clientWs.close();
       return;
@@ -91,22 +96,24 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
 
     upstreamWs.on('open', async () => {
       const hubName = getSetting('hub_name', 'Family Hub');
-      const liveVoice = getSetting('gemini_live_voice', 'Aoede').trim() || 'Aoede';
-      const liveAccent = getSetting('gemini_live_accent', '').trim();
-      const accentNote = liveAccent ? ` Speak with a natural ${liveAccent} accent.` : '';
+      const liveVoice = (isPreview && previewVoice) || getSetting('gemini_live_voice', 'Aoede').trim() || 'Aoede';
+      const liveLocale = (isPreview && previewLocale) || getSetting('gemini_live_locale', 'en-US').trim() || 'en-US';
       let hubContext = '';
-      try {
-        hubContext = await buildHubContext();
-      } catch {
-        // ignore context fetch errors
+      if (!isPreview) {
+        try {
+          hubContext = await buildHubContext();
+        } catch {
+          // ignore context fetch errors
+        }
       }
       upstreamWs.send(
         JSON.stringify({
           setup: {
-            model: isTurnBased ? 'models/gemini-live-1' : 'models/gemini-live-duplex-1',
+            model: isPreview || isTurnBased ? 'models/gemini-live-1' : 'models/gemini-live-duplex-1',
             generationConfig: {
               responseModalities: ['AUDIO'],
               speechConfig: {
+                languageCode: liveLocale,
                 voiceConfig: {
                   prebuiltVoiceConfig: {
                     voiceName: liveVoice,
@@ -114,11 +121,13 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
                 },
               },
             },
-            tools: GEMINI_TOOLS,
+            ...(isPreview ? {} : { tools: GEMINI_TOOLS }),
             systemInstruction: {
               parts: [
                 {
-                  text: `Always speak and respond in English only.${accentNote} You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. For calendar dates beyond the next 14 days or in the past, use the lookup_calendar_dates tool to check the filtered family calendar. If information is still not available, say so honestly rather than guessing. After answering, ask if there is anything else you can help with. When the user says no, nothing else, that's all, or goodbye, say a single brief goodbye (e.g. 'Sounds good, bye!') and immediately call end_conversation in that same turn.\n\n${hubContext}`,
+                  text: isPreview
+                    ? `You are Penny on the ${hubName}. Speak naturally in ${liveLocale}.`
+                    : `Always speak and respond in English (${liveLocale}) only. You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. For calendar dates beyond the next 14 days or in the past, use the lookup_calendar_dates tool to check the filtered family calendar. If information is still not available, say so honestly rather than guessing. After answering, ask if there is anything else you can help with. When the user says no, nothing else, that's all, or goodbye, say a single brief goodbye (e.g. 'Sounds good, bye!') and immediately call end_conversation in that same turn.\n\n${hubContext}`,
                 },
               ],
             },
@@ -126,9 +135,9 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
         })
       );
       if (clientWs.readyState === WebSocket.OPEN) {
-        clientWs.send(JSON.stringify({ type: 'ready', mode: voiceMode }));
+        clientWs.send(JSON.stringify({ type: 'ready', mode: isPreview ? 'preview' : voiceMode }));
       }
-      // Prompt Penny to speak a brief, natural confirmation that she's listening
+      // Prompt Penny to speak a brief greeting or preview sample
       upstreamWs.send(
         JSON.stringify({
           clientContent: {
@@ -137,7 +146,9 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
                 role: 'user',
                 parts: [
                   {
-                    text: "[System: The user just woke you with Hey Jarvis. Say a brief 2-4 word greeting like 'Hi, how can I help?' or 'I'm listening!']",
+                    text: isPreview
+                      ? "Say: Hi, I'm Penny! This is how I sound on your Family Hub."
+                      : "[System: The user just woke you with Hey Jarvis. Say a brief 2-4 word greeting like 'Hi, how can I help?' or 'I'm listening!']",
                   },
                 ],
               },
@@ -146,6 +157,10 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
           },
         })
       );
+      if (isPreview) {
+        pendingGoodbyeClose = true;
+        setTimeout(() => cleanup(), 8000);
+      }
     });
 
     upstreamWs.on('message', async (raw) => {
