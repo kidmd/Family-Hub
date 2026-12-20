@@ -124,6 +124,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
     let ws: WebSocket | null = null;
     let stream: MediaStream | null = null;
     let audioCtx: AudioContext | null = null;
+    let playCtx: AudioContext | null = null;
     let processor: ScriptProcessorNode | null = null;
     let nextPlayTime = 0;
 
@@ -152,6 +153,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
             },
           });
           audioCtx = new AudioContext({ sampleRate: 16000 });
+          playCtx = new AudioContext();
           const src = audioCtx.createMediaStreamSource(stream);
           processor = audioCtx.createScriptProcessor(2048, 1, 1);
           processor.onaudioprocess = (e) => {
@@ -169,19 +171,19 @@ export const VoiceAssistantModal: React.FC<Props> = ({
           };
           src.connect(processor);
           processor.connect(audioCtx.destination);
-        } else if (msg.type === 'audio' && msg.data && audioCtx) {
+        } else if (msg.type === 'audio' && msg.data && playCtx) {
           const bin = atob(msg.data);
           const bytes = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
           const pcm16 = new Int16Array(bytes.buffer);
           const float32 = new Float32Array(pcm16.length);
           for (let i = 0; i < pcm16.length; i++) float32[i] = pcm16[i] / 32768;
-          const buf = audioCtx.createBuffer(1, float32.length, 24000);
+          const buf = playCtx.createBuffer(1, float32.length, 24000);
           buf.getChannelData(0).set(float32);
-          const source = audioCtx.createBufferSource();
+          const source = playCtx.createBufferSource();
           source.buffer = buf;
-          source.connect(audioCtx.destination);
-          const startAt = Math.max(audioCtx.currentTime, nextPlayTime);
+          source.connect(playCtx.destination);
+          const startAt = Math.max(playCtx.currentTime + 0.01, nextPlayTime);
           source.start(startAt);
           nextPlayTime = startAt + buf.duration;
         }
@@ -206,6 +208,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
       processor?.disconnect();
       stream?.getTracks().forEach((t) => t.stop());
       audioCtx?.close().catch(() => {});
+      playCtx?.close().catch(() => {});
     };
   }, [open, onListeningChange]);
 
