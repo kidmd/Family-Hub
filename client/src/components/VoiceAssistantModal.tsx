@@ -127,6 +127,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
     let playCtx: AudioContext | null = null;
     let processor: ScriptProcessorNode | null = null;
     let nextPlayTime = 0;
+    const activeSources: AudioBufferSourceNode[] = [];
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${proto}//${window.location.host}/api/live-duplex`);
@@ -171,6 +172,26 @@ export const VoiceAssistantModal: React.FC<Props> = ({
           };
           src.connect(processor);
           processor.connect(audioCtx.destination);
+        } else if (msg.type === 'interrupted') {
+          while (activeSources.length > 0) {
+            const s = activeSources.pop();
+            try {
+              s?.stop();
+            } catch {
+              // ignore
+            }
+          }
+          nextPlayTime = 0;
+        } else if (msg.type === 'goodbye_done') {
+          const remainingMs = playCtx
+            ? Math.max(0, (nextPlayTime - playCtx.currentTime) * 1000) + 350
+            : 350;
+          setTimeout(() => {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: 'close' }));
+              ws.close();
+            }
+          }, remainingMs);
         } else if (msg.type === 'audio' && msg.data && playCtx) {
           const bin = atob(msg.data);
           const bytes = new Uint8Array(bin.length);
@@ -185,6 +206,11 @@ export const VoiceAssistantModal: React.FC<Props> = ({
           source.connect(playCtx.destination);
           const startAt = Math.max(playCtx.currentTime + 0.01, nextPlayTime);
           source.start(startAt);
+          activeSources.push(source);
+          source.onended = () => {
+            const idx = activeSources.indexOf(source);
+            if (idx >= 0) activeSources.splice(idx, 1);
+          };
           nextPlayTime = startAt + buf.duration;
         }
       } catch {

@@ -49,6 +49,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
     const startedAt = Date.now();
     let closed = false;
     let pendingGoodbyeClose = false;
+    let goodbyeFallbackTimer: NodeJS.Timeout | undefined;
     const upstreamWs = new WebSocket(`${GEMINI_LIVE_WS_URL}?key=${encodeURIComponent(apiKey)}`);
 
     let warnTimer: NodeJS.Timeout | undefined;
@@ -59,6 +60,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
       closed = true;
       if (warnTimer) clearTimeout(warnTimer);
       if (capTimer) clearTimeout(capTimer);
+      if (goodbyeFallbackTimer) clearTimeout(goodbyeFallbackTimer);
       const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
       recordLiveDuplexSeconds(elapsedSec, isFree ? 'free' : 'paid');
       if (reason && clientWs.readyState === WebSocket.OPEN) {
@@ -190,12 +192,26 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
           }
           if (msg.toolCall.functionCalls.some((fc: { name: string }) => fc.name === 'end_conversation')) {
             pendingGoodbyeClose = true;
-            setTimeout(() => cleanup(), 6000);
+            if (goodbyeFallbackTimer) clearTimeout(goodbyeFallbackTimer);
+            goodbyeFallbackTimer = setTimeout(() => cleanup(), 12000);
           }
           return;
         }
+        if (msg?.serverContent?.interrupted) {
+          if (pendingGoodbyeClose) {
+            pendingGoodbyeClose = false;
+            if (goodbyeFallbackTimer) clearTimeout(goodbyeFallbackTimer);
+          }
+          if (clientWs.readyState === WebSocket.OPEN) {
+            clientWs.send(JSON.stringify({ type: 'interrupted' }));
+          }
+        }
         if (pendingGoodbyeClose && msg?.serverContent?.turnComplete) {
-          setTimeout(() => cleanup(), 1800);
+          if (goodbyeFallbackTimer) clearTimeout(goodbyeFallbackTimer);
+          if (clientWs.readyState === WebSocket.OPEN) {
+            clientWs.send(JSON.stringify({ type: 'goodbye_done' }));
+          }
+          goodbyeFallbackTimer = setTimeout(() => cleanup(), 10000);
         }
         const parts = msg?.serverContent?.modelTurn?.parts;
         if (Array.isArray(parts)) {
@@ -210,9 +226,6 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
               );
             }
           }
-        }
-        if (msg?.serverContent?.interrupted && clientWs.readyState === WebSocket.OPEN) {
-          clientWs.send(JSON.stringify({ type: 'interrupted' }));
         }
       } catch {
         // ignore malformed upstream frames
