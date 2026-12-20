@@ -446,6 +446,13 @@ function getBubbleHockeyTeamStatus(): SportsTeamStatus | null {
 
     if (!latest) return null;
     const scoreLine = `${latest.home_team} ${latest.home_score} - ${latest.away_team} ${latest.away_score}`;
+    const playedDate = latest.updated_at
+      ? new Date(latest.updated_at.includes('T') ? latest.updated_at : `${latest.updated_at.replace(' ', 'T')}Z`).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+        })
+      : '';
+    const detailWithDate = [playedDate, latest.note || 'Final'].filter(Boolean).join(' · ');
     return {
       id: 'reinsvold-hockey-league',
       name: 'Reinsvold Hockey League',
@@ -455,9 +462,9 @@ function getBubbleHockeyTeamStatus(): SportsTeamStatus | null {
       record: latest.series_summary || 'RHL',
       statusType: 'recent',
       lastScore: scoreLine,
-      lastDetail: latest.note || 'Final',
+      lastDetail: detailWithDate,
       matchup: scoreLine,
-      detail: latest.series_summary || latest.note || 'Final',
+      detail: latest.series_summary || detailWithDate,
     };
   } catch {
     return null;
