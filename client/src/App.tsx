@@ -313,6 +313,7 @@ export const App: React.FC = () => {
             lastActivity.current = Date.now();
             setOverlayMode((prev) => (prev === 'photos' || prev === 'newspaper' ? 'none' : prev));
             if (msg.actions?.some((a) => a.type === 'wake_live_duplex')) {
+              sleepSnoozeUntil.current = Date.now() + 15 * 60 * 1000;
               setOverlayMode('none');
               setVoiceOpen((prev) => {
                 if (prev) {
