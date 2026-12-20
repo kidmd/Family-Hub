@@ -13,7 +13,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
 
   wss.on('connection', (clientWs) => {
     const voiceMode = getSetting('voice_mode', 'standard');
-    const dailyLimitSec = Math.max(30, Number(getSetting('live_duplex_daily_limit_sec', '900')) || 900);
+    const dailyLimitSec = Math.max(30, Number(getSetting('live_duplex_daily_limit_sec', '3600')) || 3600);
     console.log('[LiveDuplex] connect:', { voiceMode, dailySec: getDailyLiveDuplexSeconds(), dailyLimitSec });
 
     if (voiceMode === 'standard') {
