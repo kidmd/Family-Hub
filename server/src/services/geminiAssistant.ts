@@ -753,6 +753,44 @@ export async function buildHubContext(): Promise<string> {
       hints_used: number | null;
     }[];
 
+  const activeTimerRows = db
+    .prepare('SELECT label, target_time, paused_remaining_seconds FROM timers WHERE dismissed = 0 ORDER BY id DESC LIMIT 10')
+    .all() as { label: string; target_time: string; paused_remaining_seconds: number | null }[];
+  const activeTimerLines = activeTimerRows
+    .map((t) => {
+      if (t.paused_remaining_seconds != null) {
+        const mins = Math.floor(t.paused_remaining_seconds / 60);
+        const secs = t.paused_remaining_seconds % 60;
+        return `${t.label} (paused, ${mins}m ${secs}s left)`;
+      }
+      const remSec = Math.max(0, Math.round((new Date(t.target_time).getTime() - Date.now()) / 1000));
+      const mins = Math.floor(remSec / 60);
+      const secs = remSec % 60;
+      return remSec > 0 ? `${t.label} (${mins}m ${secs}s left)` : `${t.label} (ringing/done)`;
+    });
+
+  const recentRhlRows = db
+    .prepare(
+      "SELECT home_team, away_team, home_score, away_score, note, updated_at FROM bubble_hockey_games WHERE status = 'final' ORDER BY updated_at DESC, id DESC LIMIT 5"
+    )
+    .all() as {
+    home_team: string;
+    away_team: string;
+    home_score: number;
+    away_score: number;
+    note: string;
+    updated_at: string;
+  }[];
+  const rhlHistoryLines = recentRhlRows.map((g) => {
+    const dt = g.updated_at
+      ? new Date(g.updated_at.includes('T') ? g.updated_at : `${g.updated_at.replace(' ', 'T')}Z`).toLocaleDateString(
+          'en-US',
+          { month: 'short', day: 'numeric' }
+        )
+      : '';
+    return `${dt ? `${dt}: ` : ''}${g.home_team} ${g.home_score} - ${g.away_team} ${g.away_score}${g.note ? ` (${g.note})` : ''}`;
+  });
+
   const activeTrip = db.prepare('SELECT name, resort, start_date FROM disney_trips WHERE is_active = 1 LIMIT 1').get() as
     | { name: string; resort: string; start_date: string }
     | undefined;
@@ -815,6 +853,8 @@ export async function buildHubContext(): Promise<string> {
     `Weekly Meal Plan: ${mealRows.length ? mealRows.map((m) => `${m.date}: ${m.meal_name}`).join('; ') : 'None planned'}`,
     `Bulletin Board Notes: ${bulletinRows.length ? bulletinRows.map((b) => `${b.title ? `${b.title}: ` : ''}${b.body}${b.author ? ` (${b.author})` : ''}`).join(' | ') : 'None'}`,
     `Today's Puzzle Solvers: ${puzzleSolves.length ? puzzleSolves.map((p) => `${p.kind}: ${p.solver_name} (${p.solve_seconds ?? '?'}s, ${p.kind === 'connections' ? `${p.mistakes ?? 0} mistakes` : `${p.hints_used ?? 0} hints`})`).join('; ') : 'None yet today'}`,
+    `Active Kitchen Timers: ${activeTimerLines.length ? activeTimerLines.join('; ') : 'None running'}`,
+    `Reinsvold Hockey League (Last 5 Games): ${rhlHistoryLines.length ? rhlHistoryLines.join(' ; ') : 'No games recorded'}`,
     `Sports & Reinsvold Hockey League: ${sportsLines.join(' ; ') || 'Unavailable'}`,
     `Sonos Speakers: ${sonos?.rooms.length ? sonos.rooms.map((r) => `${r.name} (${r.transportState}, vol ${r.volume}%${r.trackTitle ? `, playing ${r.trackTitle}` : ''})`).join('; ') : 'None found'}`,
     `Sonos Favorites: ${sonos?.favorites.length ? sonos.favorites.map((f) => `${f.title} [${f.serviceLabel}]`).join(', ') : 'None'}`,
