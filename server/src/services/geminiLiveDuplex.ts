@@ -126,6 +126,24 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
       if (clientWs.readyState === WebSocket.OPEN) {
         clientWs.send(JSON.stringify({ type: 'ready', mode: voiceMode }));
       }
+      // Prompt Penny to speak a brief, natural confirmation that she's listening
+      upstreamWs.send(
+        JSON.stringify({
+          clientContent: {
+            turns: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: "[System: The user just woke you with Hey Jarvis. Say a brief 2-4 word greeting like 'Hi, how can I help?' or 'I'm listening!']",
+                  },
+                ],
+              },
+            ],
+            turnComplete: true,
+          },
+        })
+      );
     });
 
     upstreamWs.on('message', async (raw) => {
@@ -149,6 +167,9 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
           }
           if (upstreamWs.readyState === WebSocket.OPEN) {
             upstreamWs.send(JSON.stringify({ toolResponse: { functionResponses } }));
+          }
+          if (msg.toolCall.functionCalls.some((fc: { name: string }) => fc.name === 'end_conversation')) {
+            setTimeout(() => cleanup(), 2500);
           }
           return;
         }
