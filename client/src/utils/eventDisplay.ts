@@ -71,3 +71,9 @@ export function shouldHideEventLocation(ev: CalendarEvent): boolean {
   const src = `${ev.calendar_summary || ''} ${ev.title || ''}`.toLowerCase();
   return src.includes('iowa wild') || src.includes('hawkeye');
 }
+
+export function isAwayIowaWildEvent(ev: CalendarEvent): boolean {
+  const src = `${ev.calendar_summary || ''} ${ev.title || ''}`.toLowerCase();
+  if (!src.includes('iowa wild')) return false;
+  return /\biowa wild\s+(@|at)\b/i.test(ev.title || '');
+}

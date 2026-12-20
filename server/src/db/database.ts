@@ -336,9 +336,24 @@ export function initDatabase() {
       phash TEXT NOT NULL DEFAULT '',
       is_blurry INTEGER NOT NULL DEFAULT 0,
       is_duplicate INTEGER NOT NULL DEFAULT 0,
+      sender_name TEXT NOT NULL DEFAULT '',
+      sender_email TEXT NOT NULL DEFAULT '',
+      caption TEXT NOT NULL DEFAULT '',
       ingested_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+
+  for (const col of [
+    "ALTER TABLE photo_metadata ADD COLUMN sender_name TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE photo_metadata ADD COLUMN sender_email TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE photo_metadata ADD COLUMN caption TEXT NOT NULL DEFAULT ''",
+  ]) {
+    try {
+      db.exec(col);
+    } catch {
+      // column already exists
+    }
+  }
 
   seedDefaults();
 }

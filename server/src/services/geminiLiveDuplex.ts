@@ -1,0 +1,210 @@
+import http from 'node:http';
+import WebSocket, { WebSocketServer } from 'ws';
+import { getSetting } from '../db/database.js';
+import { getDailyLiveDuplexSeconds, recordLiveDuplexSeconds } from './usageTracker.js';
+import { buildHubContext, executeToolCall, GEMINI_TOOLS } from './geminiAssistant.js';
+import { broadcastHubEvent } from './hubEvents.js';
+
+const GEMINI_LIVE_WS_URL =
+  'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent';
+
+export function attachGeminiLiveDuplex(server: http.Server): void {
+  const wss = new WebSocketServer({ server, path: '/api/live-duplex' });
+
+  wss.on('connection', (clientWs) => {
+    const voiceMode = getSetting('voice_mode', 'standard');
+    const dailyLimitSec = Math.max(30, Number(getSetting('live_duplex_daily_limit_sec', '900')) || 900);
+
+    if (voiceMode === 'standard') {
+      clientWs.send(JSON.stringify({ type: 'fallback_standard', reason: 'Standard mode active' }));
+      clientWs.close();
+      return;
+    }
+
+    const isTurnBased = voiceMode === 'live_turn';
+    const turnTier = getSetting('live_turn_tier', 'free');
+    const isFree = voiceMode === 'live_free' || (isTurnBased && turnTier === 'free');
+    if (!isFree && getDailyLiveDuplexSeconds() >= dailyLimitSec) {
+      clientWs.send(JSON.stringify({ type: 'fallback_standard', reason: 'Daily Live budget reached' }));
+      clientWs.close();
+      return;
+    }
+
+    const apiKey = isFree
+      ? getSetting('gemini_live_free_api_key', '').trim()
+      : getSetting('gemini_api_key', '').trim();
+
+    if (!apiKey) {
+      clientWs.send(JSON.stringify({ type: 'fallback_standard', reason: 'Missing Gemini API key' }));
+      clientWs.close();
+      return;
+    }
+
+    const startedAt = Date.now();
+    let closed = false;
+    const upstreamWs = new WebSocket(`${GEMINI_LIVE_WS_URL}?key=${encodeURIComponent(apiKey)}`);
+
+    let warnTimer: NodeJS.Timeout | undefined;
+    let capTimer: NodeJS.Timeout | undefined;
+
+    const cleanup = (reason?: string) => {
+      if (closed) return;
+      closed = true;
+      if (warnTimer) clearTimeout(warnTimer);
+      if (capTimer) clearTimeout(capTimer);
+      const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      recordLiveDuplexSeconds(elapsedSec, isFree ? 'free' : 'paid');
+      if (reason && clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify({ type: reason }));
+      }
+      if (upstreamWs.readyState === WebSocket.OPEN) upstreamWs.close();
+      if (clientWs.readyState === WebSocket.OPEN) clientWs.close();
+    };
+
+    if (!isFree) {
+      // 50s wrap-up cue (Paid mode only)
+      warnTimer = setTimeout(() => {
+        if (upstreamWs.readyState === WebSocket.OPEN) {
+          upstreamWs.send(
+            JSON.stringify({
+              clientContent: {
+                turns: [
+                  {
+                    role: 'user',
+                    parts: [{ text: '[System note: Wrap up your response politely in the next few seconds.]' }],
+                  },
+                ],
+                turnComplete: true,
+              },
+            })
+          );
+        }
+      }, 50_000);
+
+      // 60s hard cap -> handoff to Standard mode (Paid mode only)
+      capTimer = setTimeout(() => {
+        cleanup('handoff_standard');
+      }, 60_000);
+    }
+
+    upstreamWs.on('open', async () => {
+      const hubName = getSetting('hub_name', 'Family Hub');
+      const liveVoice = getSetting('gemini_live_voice', 'Aoede').trim() || 'Aoede';
+      const liveAccent = getSetting('gemini_live_accent', '').trim();
+      const accentNote = liveAccent ? ` Speak with a natural ${liveAccent} accent.` : '';
+      let hubContext = '';
+      try {
+        hubContext = await buildHubContext();
+      } catch {
+        // ignore context fetch errors
+      }
+      upstreamWs.send(
+        JSON.stringify({
+          setup: {
+            model: isTurnBased ? 'models/gemini-live-1' : 'models/gemini-live-duplex-1',
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: liveVoice,
+                  },
+                },
+              },
+            },
+            tools: GEMINI_TOOLS,
+            systemInstruction: {
+              parts: [
+                {
+                  text: `Always speak and respond in English only.${accentNote} You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. After answering, do not end the conversation immediately—ask if there is anything else you can help with and wait for the user to reply or say goodbye.\n\n${hubContext}`,
+                },
+              ],
+            },
+          },
+        })
+      );
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify({ type: 'ready', mode: voiceMode }));
+      }
+    });
+
+    upstreamWs.on('message', async (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString());
+        if (msg?.toolCall?.functionCalls && Array.isArray(msg.toolCall.functionCalls)) {
+          const functionResponses = [];
+          for (const fc of msg.toolCall.functionCalls) {
+            const { action, toolOutput } = await executeToolCall(fc.name, fc.args || {}, {
+              apiKey,
+              model: isTurnBased ? 'gemini-live-1' : 'gemini-live-duplex-1',
+            });
+            if (action) {
+              broadcastHubEvent({ type: 'assistant_action', actions: [action] });
+            }
+            functionResponses.push({
+              id: fc.id,
+              name: fc.name,
+              response: { result: toolOutput || 'Done' },
+            });
+          }
+          if (upstreamWs.readyState === WebSocket.OPEN) {
+            upstreamWs.send(JSON.stringify({ toolResponse: { functionResponses } }));
+          }
+          return;
+        }
+        const parts = msg?.serverContent?.modelTurn?.parts;
+        if (Array.isArray(parts)) {
+          for (const part of parts) {
+            if (part?.inlineData?.data && clientWs.readyState === WebSocket.OPEN) {
+              clientWs.send(
+                JSON.stringify({
+                  type: 'audio',
+                  data: part.inlineData.data,
+                  mimeType: part.inlineData.mimeType || 'audio/pcm;rate=24000',
+                })
+              );
+            }
+          }
+        }
+        if (msg?.serverContent?.interrupted && clientWs.readyState === WebSocket.OPEN) {
+          clientWs.send(JSON.stringify({ type: 'interrupted' }));
+        }
+      } catch {
+        // ignore malformed upstream frames
+      }
+    });
+
+    upstreamWs.on('close', (code, reason) => {
+      console.error('[LiveDuplex] upstream close:', code, reason?.toString());
+      cleanup();
+    });
+    upstreamWs.on('error', () => cleanup('fallback_standard'));
+
+    clientWs.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString());
+        if (msg?.type === 'audio' && msg.data && upstreamWs.readyState === WebSocket.OPEN) {
+          upstreamWs.send(
+            JSON.stringify({
+              realtimeInput: {
+                mediaChunks: [
+                  {
+                    mimeType: 'audio/pcm;rate=16000',
+                    data: msg.data,
+                  },
+                ],
+              },
+            })
+          );
+        } else if (msg?.type === 'close') {
+          cleanup();
+        }
+      } catch {
+        // ignore
+      }
+    });
+
+    clientWs.on('close', () => cleanup());
+    clientWs.on('error', () => cleanup());
+  });
+}

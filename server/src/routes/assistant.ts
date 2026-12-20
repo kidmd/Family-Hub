@@ -8,6 +8,22 @@ import { getMonthlyUsageSummary, recordSttUsage, recordTtsUsage } from '../servi
 
 export const assistantRouter = Router();
 
+assistantRouter.post('/assistant/wake', (_req, res) => {
+  const voiceMode = getSetting('voice_mode', 'standard');
+  if (voiceMode === 'live_free' || voiceMode === 'live_paid' || voiceMode === 'live_turn') {
+    broadcastHubEvent({
+      type: 'assistant_action',
+      actions: [
+        {
+          type: 'wake_live_duplex',
+          summary: voiceMode === 'live_turn' ? 'Live (Turn-Based)' : 'Live Duplex',
+        },
+      ],
+    });
+  }
+  res.json({ ok: true, voiceMode });
+});
+
 assistantRouter.get('/hub-events', (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');

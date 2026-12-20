@@ -113,6 +113,102 @@ export const VoiceAssistantModal: React.FC<Props> = ({
     }
   }, [messages, loading]);
 
+  const [liveDuplexActive, setLiveDuplexActive] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setLiveDuplexActive(false);
+      return;
+    }
+    let cancelled = false;
+    let ws: WebSocket | null = null;
+    let stream: MediaStream | null = null;
+    let audioCtx: AudioContext | null = null;
+    let processor: ScriptProcessorNode | null = null;
+    let nextPlayTime = 0;
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${window.location.host}/api/live-duplex`);
+
+    ws.onmessage = async (evt) => {
+      if (cancelled) return;
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.type === 'fallback_standard' || msg.type === 'handoff_standard') {
+          setLiveDuplexActive(false);
+          ws?.close();
+          return;
+        }
+        if (msg.type === 'ready') {
+          setLiveDuplexActive(true);
+          cancelHubSpeech();
+          onListeningChange?.(true);
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+              sampleRate: 16000,
+            },
+          });
+          audioCtx = new AudioContext({ sampleRate: 16000 });
+          const src = audioCtx.createMediaStreamSource(stream);
+          processor = audioCtx.createScriptProcessor(2048, 1, 1);
+          processor.onaudioprocess = (e) => {
+            if (!ws || ws.readyState !== WebSocket.OPEN) return;
+            const input = e.inputBuffer.getChannelData(0);
+            const pcm16 = new Int16Array(input.length);
+            for (let i = 0; i < input.length; i++) {
+              const s = Math.max(-1, Math.min(1, input[i]));
+              pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+            }
+            const bytes = new Uint8Array(pcm16.buffer);
+            let bin = '';
+            for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+            ws.send(JSON.stringify({ type: 'audio', data: btoa(bin) }));
+          };
+          src.connect(processor);
+          processor.connect(audioCtx.destination);
+        } else if (msg.type === 'audio' && msg.data && audioCtx) {
+          const bin = atob(msg.data);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          const pcm16 = new Int16Array(bytes.buffer);
+          const float32 = new Float32Array(pcm16.length);
+          for (let i = 0; i < pcm16.length; i++) float32[i] = pcm16[i] / 32768;
+          const buf = audioCtx.createBuffer(1, float32.length, 24000);
+          buf.getChannelData(0).set(float32);
+          const source = audioCtx.createBufferSource();
+          source.buffer = buf;
+          source.connect(audioCtx.destination);
+          const startAt = Math.max(audioCtx.currentTime, nextPlayTime);
+          source.start(startAt);
+          nextPlayTime = startAt + buf.duration;
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    ws.onclose = () => {
+      if (cancelled) return;
+      setLiveDuplexActive(false);
+      onListeningChange?.(false);
+    };
+
+    return () => {
+      cancelled = true;
+      onListeningChange?.(false);
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'close' }));
+        ws.close();
+      }
+      processor?.disconnect();
+      stream?.getTracks().forEach((t) => t.stop());
+      audioCtx?.close().catch(() => {});
+    };
+  }, [open, onListeningChange]);
+
   if (!open) return null;
 
   const speakText = (text: string) => {

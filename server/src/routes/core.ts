@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { db, getAllSettings, setSetting } from '../db/database.js';
 import { geocodeCity, getWeather } from '../services/weather.js';
+import os from 'node:os';
+import QRCode from 'qrcode';
 import {
   getCachedEnhancedPhotoPath,
   getOnThisDaySnapshot,
@@ -10,6 +12,7 @@ import {
   saveUploadedPhoto,
 } from '../services/photos.js';
 import { analyzeAndStorePhoto, getPhotoMetadataMap } from '../services/photoAnalyzer.js';
+import { pollEmailFrameOnce, sendThanksEmail } from '../services/emailFrame.js';
 import { getCompanionQrInfo } from '../services/network.js';
 import { expireStaleLiveBubbleHockeyGames, getSportsStatuses, invalidateSportsCache } from '../services/sports.js';
 import { broadcastHubEvent } from '../services/hubEvents.js';
@@ -122,6 +125,51 @@ coreRouter.get('/photos', async (req, res) => {
 
 coreRouter.get('/photos/metadata', (_req, res) => {
   res.json({ metadata: getPhotoMetadataMap() });
+});
+
+coreRouter.get('/photos/qr', async (req, res) => {
+  try {
+    const nets = os.networkInterfaces();
+    const lanIps: string[] = [];
+    for (const list of Object.values(nets)) {
+      for (const net of list || []) {
+        if (net.family === 'IPv4' && !net.internal) {
+          lanIps.push(net.address);
+        }
+      }
+    }
+    const preferredIp =
+      lanIps.find((ip) => ip.startsWith('192.168.')) ||
+      lanIps.find((ip) => ip.startsWith('10.')) ||
+      lanIps.find((ip) => !ip.startsWith('100.')) ||
+      lanIps[0];
+
+    const hostHeader = req.headers.host;
+    const baseUrl = preferredIp
+      ? `http://${preferredIp}:3000`
+      : hostHeader && !hostHeader.includes('localhost') && !hostHeader.includes('127.0.0.1')
+        ? `${req.protocol}://${hostHeader}`
+        : 'http://localhost:3000';
+
+    const uploadUrl = `${baseUrl}/?upload=1`;
+    const qrDataUrl = await QRCode.toDataURL(uploadUrl, { width: 260, margin: 2 });
+    res.json({ url: uploadUrl, qrDataUrl });
+  } catch {
+    res.status(500).json({ error: 'Failed to generate QR code' });
+  }
+});
+
+coreRouter.post('/photos/:id/thanks', async (req, res) => {
+  const result = await sendThanksEmail(req.params.id);
+  if (!result.ok) {
+    return res.status(400).json({ error: result.error || 'Could not send thanks' });
+  }
+  res.json({ ok: true });
+});
+
+coreRouter.post('/photos/email-poll', async (_req, res) => {
+  const imported = await pollEmailFrameOnce(() => broadcastHubEvent({ type: 'photos_update' }));
+  res.json({ ok: true, imported });
 });
 
 coreRouter.get('/photos/on-this-day', (req, res) => {

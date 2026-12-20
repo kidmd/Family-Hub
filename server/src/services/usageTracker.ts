@@ -99,6 +99,33 @@ export function recordSttUsage(opts: { durationSeconds: number }): void {
   }
 }
 
+export function getDailyLiveDuplexSeconds(): number {
+  const today = new Date().toISOString().slice(0, 10);
+  const row = db
+    .prepare('SELECT value FROM settings WHERE key = ?')
+    .get(`live_duplex_sec_${today}`) as { value: string } | undefined;
+  return row ? Number(row.value) || 0 : 0;
+}
+
+export function recordLiveDuplexSeconds(seconds: number, tier: 'free' | 'paid'): void {
+  if (seconds <= 0) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const key = `live_duplex_sec_${today}`;
+  const current = getDailyLiveDuplexSeconds();
+  const next = Math.round(current + seconds);
+  db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  ).run(key, String(next));
+  if (tier === 'paid') {
+    // Also log approximate audio cost ($0.09/min = $0.0015/sec) into monthly usage
+    const month = getCurrentMonthKey();
+    db.prepare(
+      `INSERT INTO api_usage_monthly (month_key, gemini_requests) VALUES (?, 1)
+       ON CONFLICT(month_key) DO UPDATE SET gemini_requests = gemini_requests + 1`
+    ).run(month);
+  }
+}
+
 export function getMonthlyUsageSummary(monthKey = getCurrentMonthKey()): MonthlyUsageSummary {
   const row = db.prepare('SELECT * FROM api_usage_monthly WHERE month_key = ?').get(monthKey) as
     | {

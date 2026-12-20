@@ -198,7 +198,7 @@ async function performGroundedGeminiSearch(apiKey: string, model: string, query:
   }
 }
 
-async function executeToolCall(
+export async function executeToolCall(
   name: string,
   args: Record<string, unknown>,
   geminiConfig?: { apiKey: string; model: string }
@@ -668,7 +668,7 @@ async function executeToolCall(
   return { toolOutput: { error: `Unknown action: ${name}` } };
 }
 
-async function buildHubContext(): Promise<string> {
+export async function buildHubContext(): Promise<string> {
   const today = getTodayIso();
   const in7DaysDate = new Date();
   in7DaysDate.setDate(in7DaysDate.getDate() + 7);
@@ -825,7 +825,7 @@ async function buildHubContext(): Promise<string> {
   ].join('\n');
 }
 
-const GEMINI_TOOLS = [
+export const GEMINI_TOOLS = [
   {
     functionDeclarations: [
       {

@@ -1,4 +1,6 @@
+import http from 'node:http';
 import express from 'express';
+import { attachGeminiLiveDuplex } from './services/geminiLiveDuplex.js';
 import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,7 +48,10 @@ if (fs.existsSync(clientDist)) {
   });
 }
 
-app.listen(PORT, '0.0.0.0', () => {
+const server = http.createServer(app);
+attachGeminiLiveDuplex(server);
+
+server.listen(PORT, '0.0.0.0', () => {
   const ips = getLocalIpAddresses();
   console.log(`\n✨ Family Hub Server running on http://localhost:${PORT}`);
   if (ips.length > 0) {

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isAwayIowaWildEvent } from './utils/eventDisplay';
 import {
   Calendar,
   Camera,
@@ -155,7 +156,11 @@ export const App: React.FC = () => {
   const [morningBriefOpen, setMorningBriefOpen] = useState(false);
   const [timersOpen, setTimersOpen] = useState(false);
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
-  const [photoUploadOpen, setPhotoUploadOpen] = useState(false);
+  const [photoUploadOpen, setPhotoUploadOpen] = useState(
+    () => new URLSearchParams(window.location.search).get('upload') === '1'
+  );
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddText, setQuickAddText] = useState('');
   const [magicImportSignal, setMagicImportSignal] = useState(0);
   const [liveToast, setLiveToast] = useState('');
   const liveToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -200,7 +205,7 @@ export const App: React.FC = () => {
         api.put('/api/settings', { hub_voice_name: localVoice }).catch(() => {});
       }
       setMembers(m);
-      setEvents(ev);
+      setEvents(ev.filter((e) => !isAwayIowaWildEvent(e)));
       setGoogleStatus(gs);
       setTodos(td);
       setMeals(ml);
@@ -307,6 +312,9 @@ export const App: React.FC = () => {
           } else if (msg.type === 'assistant_action') {
             lastActivity.current = Date.now();
             setOverlayMode((prev) => (prev === 'photos' || prev === 'newspaper' ? 'none' : prev));
+            if (msg.actions?.some((a) => a.type === 'wake_live_duplex')) {
+              setVoiceOpen(true);
+            }
             refreshAll();
             const spokenText =
               (msg.reply && msg.reply.trim()) ||
@@ -485,6 +493,14 @@ export const App: React.FC = () => {
               >
                 <Sparkles size={20} />
                 <span>Import</span>
+              </button>
+              <button
+                className={`nav-btn ${quickAddOpen ? 'active' : ''}`}
+                onClick={() => setQuickAddOpen((o) => !o)}
+                title="Quick Add to Shopping List"
+              >
+                <span>🛒</span>
+                <span>Quick Add</span>
               </button>
               <button
                 className={`nav-btn ${photoUploadOpen ? 'active' : ''}`}
@@ -865,6 +881,68 @@ export const App: React.FC = () => {
         open={morningBriefOpen}
         onClose={() => setMorningBriefOpen(false)}
       />
+
+      {/* Quick Add to Shopping */}
+      {quickAddOpen && (
+        <div
+          onClick={() => setQuickAddOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 250,
+            background: 'rgba(0,0,0,0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const text = quickAddText.trim();
+              if (!text) return;
+              const targetList = lists[0];
+              if (targetList) {
+                await api.post(`/api/lists/${targetList.id}/items`, { text });
+              }
+              setQuickAddText('');
+              setQuickAddOpen(false);
+            }}
+            style={{
+              background: '#161b2e',
+              border: '1.5px solid rgba(246, 201, 103, 0.65)',
+              borderRadius: 16,
+              padding: 20,
+              width: '100%',
+              maxWidth: 360,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div style={{ fontSize: 16, fontWeight: 700, color: '#ffe8a3' }}>
+              🛒 Quick Add to {lists[0]?.name || 'Shopping List'}
+            </div>
+            <input
+              className="input"
+              autoFocus
+              placeholder="e.g. Milk, Coffee, Paper Towels..."
+              value={quickAddText}
+              onChange={(e) => setQuickAddText(e.target.value)}
+            />
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button type="button" className="btn" onClick={() => setQuickAddOpen(false)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary">
+                Add
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Mobile Photo Upload Modal */}
       <PhotoUploadModal

@@ -11,6 +11,9 @@ export interface PhotoMetadataRow {
   phash: string;
   is_blurry: number;
   is_duplicate: number;
+  sender_name: string;
+  sender_email: string;
+  caption: string;
   ingested_at: string;
 }
 
@@ -109,13 +112,18 @@ export async function analyzeAndStorePhoto(
   id: string,
   name: string,
   filePath: string,
-  album = ''
+  album = '',
+  extra?: { senderName?: string; senderEmail?: string; caption?: string }
 ): Promise<PhotoMetadataRow | null> {
+  const senderName = extra?.senderName || '';
+  const senderEmail = extra?.senderEmail || '';
+  const caption = extra?.caption || '';
+
   if (/\.(mp4|mov|webm)$/i.test(name)) {
     db.prepare(
-      `INSERT OR IGNORE INTO photo_metadata (id, name, album, focal_x, focal_y, sharpness, phash, is_blurry, is_duplicate)
-       VALUES (?, ?, ?, 50, 50, 100, '', 0, 0)`
-    ).run(id, name, album);
+      `INSERT OR IGNORE INTO photo_metadata (id, name, album, focal_x, focal_y, sharpness, phash, is_blurry, is_duplicate, sender_name, sender_email, caption)
+       VALUES (?, ?, ?, 50, 50, 100, '', 0, 0, ?, ?, ?)`
+    ).run(id, name, album, senderName, senderEmail, caption);
     return (db.prepare('SELECT * FROM photo_metadata WHERE id = ?').get(id) as unknown as PhotoMetadataRow) ?? null;
   }
 
@@ -136,8 +144,8 @@ export async function analyzeAndStorePhoto(
       : 0;
 
     db.prepare(
-      `INSERT INTO photo_metadata (id, name, album, focal_x, focal_y, sharpness, phash, is_blurry, is_duplicate)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO photo_metadata (id, name, album, focal_x, focal_y, sharpness, phash, is_blurry, is_duplicate, sender_name, sender_email, caption)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          album = excluded.album,
@@ -146,8 +154,11 @@ export async function analyzeAndStorePhoto(
          sharpness = excluded.sharpness,
          phash = excluded.phash,
          is_blurry = excluded.is_blurry,
-         is_duplicate = excluded.is_duplicate`
-    ).run(id, name, album, focalX, focalY, sharpness, phash, isBlurry, isDuplicate);
+         is_duplicate = excluded.is_duplicate,
+         sender_name = CASE WHEN excluded.sender_name != '' THEN excluded.sender_name ELSE photo_metadata.sender_name END,
+         sender_email = CASE WHEN excluded.sender_email != '' THEN excluded.sender_email ELSE photo_metadata.sender_email END,
+         caption = CASE WHEN excluded.caption != '' THEN excluded.caption ELSE photo_metadata.caption END`
+    ).run(id, name, album, focalX, focalY, sharpness, phash, isBlurry, isDuplicate, senderName, senderEmail, caption);
 
     return (db.prepare('SELECT * FROM photo_metadata WHERE id = ?').get(id) as unknown as PhotoMetadataRow) ?? null;
   } catch {

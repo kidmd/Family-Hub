@@ -367,6 +367,32 @@ export function SonosView() {
     }
   };
 
+  const handleUngroupAll = async () => {
+    const groupedMembers = rooms.filter((r) => r.ip !== r.coordinatorIp);
+    if (groupedMembers.length === 0) {
+      showToast('ok', 'All speakers are already ungrouped');
+      return;
+    }
+    setBusyKey('ungroup-all');
+    try {
+      await Promise.all(
+        groupedMembers.map((r) =>
+          fetch('/api/sonos/group', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'ungroup', ip: r.ip }),
+          })
+        )
+      );
+      showToast('ok', 'Ungrouped all speakers');
+      await fetchStatus(false);
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Ungroup all failed');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleGroupAll = async () => {
     if (!activeRoom || rooms.length < 2) return;
     setBusyKey('group-all');
@@ -724,13 +750,22 @@ export function SonosView() {
                   </div>
                 </div>
                 {rooms.length > 1 && (
-                  <button
-                    className="btn btn-sm"
-                    onClick={handleGroupAll}
-                    disabled={busyKey !== null}
-                  >
-                    Group All
-                  </button>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button
+                      className="btn btn-sm"
+                      onClick={handleGroupAll}
+                      disabled={busyKey !== null}
+                    >
+                      Group All
+                    </button>
+                    <button
+                      className="btn btn-sm"
+                      onClick={handleUngroupAll}
+                      disabled={busyKey !== null}
+                    >
+                      Ungroup All
+                    </button>
+                  </div>
                 )}
               </div>
 

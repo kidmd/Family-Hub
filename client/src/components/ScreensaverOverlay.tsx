@@ -144,6 +144,13 @@ export const ScreensaverOverlay: React.FC<Props> = ({
   const [playOrder, setPlayOrder] = useState<'shuffle' | 'chronological'>('shuffle');
   const [customIntervalSec, setCustomIntervalSec] = useState<number>(intervalSeconds || 15);
   const [filterQuality, setFilterQuality] = useState(true);
+  const [qrModal, setQrModal] = useState<{ url: string; qrDataUrl: string } | null>(null);
+  const [thanksSentId, setThanksSentId] = useState<string | null>(null);
+  const [sonosNowPlaying, setSonosNowPlaying] = useState<
+    { title: string; artist?: string; room?: string }[]
+  >([]);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddText, setQuickAddText] = useState('');
   const [photoMeta, setPhotoMeta] = useState<
     Record<
       string,
@@ -152,6 +159,10 @@ export const ScreensaverOverlay: React.FC<Props> = ({
         focal_y: number;
         is_blurry: number;
         is_duplicate: number;
+        album?: string;
+        sender_name?: string;
+        sender_email?: string;
+        caption?: string;
         ingested_at: string;
       }
     >
@@ -178,6 +189,28 @@ export const ScreensaverOverlay: React.FC<Props> = ({
         if (d?.metadata) setPhotoMeta(d.metadata);
       })
       .catch(() => {});
+
+    const fetchSonos = () => {
+      fetch('/api/sonos/status')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          const playingRooms = (d?.rooms || []).filter(
+            (rm: { transportState?: string; trackTitle?: string; trackArtist?: string; name?: string }) =>
+              rm.transportState === 'PLAYING' && rm.trackTitle
+          );
+          setSonosNowPlaying(
+            playingRooms.map((rm: { trackTitle: string; trackArtist?: string; name?: string }) => ({
+              title: rm.trackTitle,
+              artist: rm.trackArtist,
+              room: rm.name,
+            }))
+          );
+        })
+        .catch(() => {});
+    };
+    fetchSonos();
+    const t = setInterval(fetchSonos, 15000);
+    return () => clearInterval(t);
   }, [mode]);
 
   useEffect(() => {
@@ -208,10 +241,8 @@ export const ScreensaverOverlay: React.FC<Props> = ({
     const filtered = rawPhotoPool.filter((p) => {
       if (hiddenIds.has(p.id)) return false;
       if (mode === 'newspaper' && isVideoFile(p.name)) return false;
-      if (filterQuality) {
-        const m = photoMeta[p.id];
-        if (m && (m.is_blurry || m.is_duplicate)) return false;
-      }
+      const m = photoMeta[p.id];
+      if (filterQuality && m && (m.is_blurry || m.is_duplicate)) return false;
       return true;
     });
 
@@ -293,12 +324,13 @@ export const ScreensaverOverlay: React.FC<Props> = ({
     return () => clearTimeout(t);
   }, [showControls, photoIdx, isPaused, isMuted]);
 
-  const handleHideCurrent = (e: React.MouseEvent) => {
+  const handleHidePhoto = (e: React.MouseEvent, targetId?: string) => {
     e.stopPropagation();
-    if (!currentPhoto) return;
+    const idToHide = targetId || currentPhoto?.id;
+    if (!idToHide) return;
     setHiddenIds((prev) => {
       const next = new Set(prev);
-      next.add(currentPhoto.id);
+      next.add(idToHide);
       try {
         localStorage.setItem('family-hub-hidden-photos', JSON.stringify(Array.from(next)));
       } catch {
@@ -1193,11 +1225,33 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                 </button>
               </>
             )}
-            {currentPhoto && (
-              <button type="button" className="screensaver-ctrl-btn" onClick={handleHideCurrent}>
-                🙈 Hide
-              </button>
-            )}
+            {currentPhoto &&
+              (isPairedPortrait && nextPhoto ? (
+                <>
+                  <button
+                    type="button"
+                    className="screensaver-ctrl-btn"
+                    onClick={(e) => handleHidePhoto(e, currentPhoto.id)}
+                  >
+                    🙈 Hide Left
+                  </button>
+                  <button
+                    type="button"
+                    className="screensaver-ctrl-btn"
+                    onClick={(e) => handleHidePhoto(e, nextPhoto.id)}
+                  >
+                    🙈 Hide Right
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="screensaver-ctrl-btn"
+                  onClick={(e) => handleHidePhoto(e, currentPhoto.id)}
+                >
+                  🙈 Hide
+                </button>
+              ))}
             <button
               type="button"
               className="screensaver-ctrl-btn"
@@ -1219,6 +1273,39 @@ export const ScreensaverOverlay: React.FC<Props> = ({
             >
               {filterQuality ? '✨ Smart Filter: On' : '✨ Smart Filter: Off'}
             </button>
+            <button
+              type="button"
+              className="screensaver-ctrl-btn"
+              onClick={async () => {
+                try {
+                  const res = await fetch('/api/photos/qr');
+                  if (res.ok) setQrModal(await res.json());
+                } catch {
+                  // ignore
+                }
+              }}
+            >
+              📱 QR Upload
+            </button>
+            <button
+              type="button"
+              className="screensaver-ctrl-btn"
+              onClick={() => setQuickAddOpen(true)}
+            >
+              🛒 Quick Add
+            </button>
+            {currentPhoto && photoMeta[currentPhoto.id]?.sender_email && (
+              <button
+                type="button"
+                className="screensaver-ctrl-btn"
+                onClick={async () => {
+                  const res = await fetch(`/api/photos/${currentPhoto.id}/thanks`, { method: 'POST' });
+                  if (res.ok) setThanksSentId(currentPhoto.id);
+                }}
+              >
+                {thanksSentId === currentPhoto.id ? '❤️ Sent!' : '❤️ Send Thanks'}
+              </button>
+            )}
           </div>
           <button
             type="button"
@@ -1233,7 +1320,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
 
       <div className="screensaver-hud" style={{ zIndex: 5 }}>
         <div>
-          {(currentPhoto?.label || (showControls && currentPhoto?.name)) && (
+          {(currentPhoto?.label || (currentPhoto && (photoMeta[currentPhoto.id]?.caption || photoMeta[currentPhoto.id]?.sender_name)) || (showControls && currentPhoto?.name)) && (
             <div
               style={{
                 display: 'inline-block',
@@ -1248,7 +1335,8 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                 fontWeight: 600,
               }}
             >
-              ✦ {currentPhoto?.label || currentPhoto?.name.replace(/\.[^.]+$/, '')}
+              ✦ {currentPhoto?.label || (currentPhoto && photoMeta[currentPhoto.id]?.caption) || currentPhoto?.name.replace(/\.[^.]+$/, '')}
+              {currentPhoto && photoMeta[currentPhoto.id]?.sender_name ? ` · from ${photoMeta[currentPhoto.id].sender_name}` : ''}
               {currentPhoto && isNewPhoto(currentPhoto.id) ? ' · New' : ''}
               {isPaused ? ' · Paused' : ''} ✦
             </div>
@@ -1258,9 +1346,84 @@ export const ScreensaverOverlay: React.FC<Props> = ({
         </div>
 
         <div style={{ textAlign: 'right' }}>
+          {activeTimerLabel && (
+            <div
+              style={{
+                display: 'inline-block',
+                marginBottom: 8,
+                marginRight: 8,
+                padding: '4px 12px',
+                borderRadius: 999,
+                background: 'rgba(220, 38, 38, 0.85)',
+                color: '#fff',
+                fontSize: 13,
+                fontWeight: 700,
+              }}
+            >
+              ⏱ {activeTimerLabel}
+            </div>
+          )}
+          {sports
+            .filter((s) => s.state === 'in')
+            .slice(0, 2)
+            .map((s) => (
+              <div
+                key={s.id}
+                style={{
+                  display: 'inline-block',
+                  marginBottom: 8,
+                  marginRight: 8,
+                  padding: '4px 12px',
+                  borderRadius: 999,
+                  background: 'rgba(20, 29, 56, 0.82)',
+                  border: '1px solid rgba(246, 201, 103, 0.65)',
+                  color: '#ffe8a3',
+                  fontSize: 13,
+                  fontWeight: 700,
+                }}
+              >
+                🏆 {s.shortName} {s.score || ''} {s.detail ? `(${s.detail})` : ''}
+              </div>
+            ))}
+          {sonosNowPlaying.map((np, idx) => (
+            <div
+              key={`${np.room || idx}-${np.title}`}
+              style={{
+                display: 'inline-block',
+                marginBottom: 8,
+                marginLeft: 8,
+                padding: '4px 12px',
+                borderRadius: 999,
+                background: 'rgba(20, 29, 56, 0.78)',
+                border: '1px solid rgba(255, 255, 255, 0.25)',
+                fontSize: 13,
+                fontWeight: 600,
+              }}
+            >
+              🎵 {np.title}
+              {np.artist ? ` · ${np.artist}` : ''}
+              {np.room ? ` (${np.room})` : ''}
+            </div>
+          ))}
           {weather && (
             <div style={{ fontSize: 28, fontWeight: 700 }}>
               {weather.icon} {weather.temperature}°{weather.units === 'celsius' ? 'C' : 'F'}
+            </div>
+          )}
+          {weather && /rain|storm|thunder|snow|shower/i.test(`${weather.description || ''} ${weather.icon || ''}`) && (
+            <div
+              style={{
+                display: 'inline-block',
+                marginTop: 4,
+                padding: '3px 10px',
+                borderRadius: 999,
+                background: 'rgba(217, 119, 6, 0.85)',
+                color: '#fff',
+                fontSize: 12,
+                fontWeight: 700,
+              }}
+            >
+              ⚠ {weather.description || 'Weather Alert'}
             </div>
           )}
           {(() => {
@@ -1286,6 +1449,129 @@ export const ScreensaverOverlay: React.FC<Props> = ({
           </div>
         </div>
       </div>
+      {quickAddOpen && (
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            setQuickAddOpen(false);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 310,
+            background: 'rgba(0, 0, 0, 0.72)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const text = quickAddText.trim();
+              if (!text) return;
+              const targetList = lists[0];
+              if (targetList) {
+                await fetch(`/api/lists/${targetList.id}/items`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ text }),
+                });
+              }
+              setQuickAddText('');
+              setQuickAddOpen(false);
+            }}
+            style={{
+              background: '#161b2e',
+              border: '1.5px solid rgba(246, 201, 103, 0.65)',
+              borderRadius: 18,
+              padding: 22,
+              width: '100%',
+              maxWidth: 340,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 700, color: '#ffe8a3' }}>
+              🛒 Quick Add to {lists[0]?.name || 'Shopping List'}
+            </div>
+            <input
+              className="input"
+              autoFocus
+              placeholder="e.g. Milk, Coffee, Paper Towels..."
+              value={quickAddText}
+              onChange={(e) => setQuickAddText(e.target.value)}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="screensaver-ctrl-btn" onClick={() => setQuickAddOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="screensaver-ctrl-btn"
+                style={{ background: 'rgba(246, 201, 103, 0.25)', borderColor: '#f6c967' }}
+              >
+                Add
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {qrModal && (
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            setQrModal(null);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 300,
+            background: 'rgba(0, 0, 0, 0.78)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#161b2e',
+              border: '1.5px solid rgba(246, 201, 103, 0.65)',
+              borderRadius: 20,
+              padding: 28,
+              textAlign: 'center',
+              maxWidth: 340,
+            }}
+          >
+            <div style={{ fontSize: 20, fontWeight: 700, color: '#ffe8a3', marginBottom: 8 }}>
+              📱 Scan to Upload Photos
+            </div>
+            <p style={{ fontSize: 13, opacity: 0.85, marginBottom: 16 }}>
+              Connect to home Wi-Fi and scan to add photos straight to the frame.
+            </p>
+            <img
+              src={qrModal.qrDataUrl}
+              alt="Upload QR Code"
+              style={{ width: 220, height: 220, borderRadius: 12, background: '#fff', padding: 8 }}
+            />
+            <div style={{ fontSize: 11, opacity: 0.65, marginTop: 10, wordBreak: 'break-all' }}>{qrModal.url}</div>
+            <button
+              type="button"
+              className="screensaver-ctrl-btn"
+              style={{ marginTop: 16 }}
+              onClick={() => setQrModal(null)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

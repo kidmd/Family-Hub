@@ -487,6 +487,100 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             value={form.gemini_api_key || ''}
             onChange={(e) => setForm({ ...form, gemini_api_key: e.target.value })}
           />
+          <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>Penny Voice Mode</span>
+            <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+              {[
+                { id: 'standard', label: 'Standard (STT + TTS)' },
+                { id: 'live_turn', label: 'Live (Turn-Based)' },
+                { id: 'live_free', label: 'Live Duplex (Free)' },
+                { id: 'live_paid', label: 'Live Duplex (Paid)' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`pill ${((form as Record<string, string>).voice_mode || 'standard') === opt.id ? 'active' : ''}`}
+                  onClick={() => saveSettings({ voice_mode: opt.id } as Partial<Settings>)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {((form as Record<string, string>).voice_mode || 'standard') === 'live_turn' && (
+              <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Live (Turn-Based) Key:</span>
+                <button
+                  type="button"
+                  className={`pill ${((form as Record<string, string>).live_turn_tier || 'free') === 'free' ? 'active' : ''}`}
+                  onClick={() => saveSettings({ live_turn_tier: 'free' } as Partial<Settings>)}
+                >
+                  Free-Tier Key
+                </button>
+                <button
+                  type="button"
+                  className={`pill ${(form as Record<string, string>).live_turn_tier === 'paid' ? 'active' : ''}`}
+                  onClick={() => saveSettings({ live_turn_tier: 'paid' } as Partial<Settings>)}
+                >
+                  Paid Key
+                </button>
+              </div>
+            )}
+            {((form as Record<string, string>).voice_mode || 'standard') !== 'standard' && (
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Live Voice (English):</span>
+                <select
+                  className="input"
+                  style={{ width: 'auto', minWidth: 160 }}
+                  value={(form as Record<string, string>).gemini_live_voice || 'Aoede'}
+                  onChange={(e) => saveSettings({ gemini_live_voice: e.target.value } as Partial<Settings>)}
+                >
+                  <optgroup label="Female">
+                    <option value="Aoede">Aoede (Warm, Breezy)</option>
+                    <option value="Kore">Kore (Firm, Clear)</option>
+                    <option value="Leda">Leda (Youthful, Bright)</option>
+                    <option value="Zephyr">Zephyr (Bright, Upbeat)</option>
+                    <option value="Achernar">Achernar (Soft, Gentle)</option>
+                    <option value="Autonoe">Autonoe (Bright, Optimistic)</option>
+                    <option value="Callirrhoe">Callirrhoe (Easy-going)</option>
+                    <option value="Despina">Despina (Smooth, Warm)</option>
+                    <option value="Erinome">Erinome (Clear, Articulate)</option>
+                    <option value="Gacrux">Gacrux (Mature, Steady)</option>
+                    <option value="Laomedeia">Laomedeia (Upbeat, Lively)</option>
+                    <option value="Pulcherrima">Pulcherrima (Forward, Expressive)</option>
+                    <option value="Sulafat">Sulafat (Warm, Welcoming)</option>
+                    <option value="Vindemiatrix">Vindemiatrix (Gentle, Calm)</option>
+                  </optgroup>
+                  <optgroup label="Male">
+                    <option value="Charon">Charon (Informative, Calm)</option>
+                    <option value="Fenrir">Fenrir (Excitable, Expressive)</option>
+                    <option value="Orus">Orus (Firm, Steady)</option>
+                    <option value="Puck">Puck (Upbeat, Friendly)</option>
+                    <option value="Achird">Achird (Friendly, Casual)</option>
+                    <option value="Algenib">Algenib (Gravelly, Deep)</option>
+                    <option value="Algieba">Algieba (Smooth, Rich)</option>
+                    <option value="Alnilam">Alnilam (Firm, Confident)</option>
+                    <option value="Enceladus">Enceladus (Breathy, Soft)</option>
+                    <option value="Iapetus">Iapetus (Clear, Crisp)</option>
+                    <option value="Rasalgethi">Rasalgethi (Informative)</option>
+                    <option value="Sadachbia">Sadachbia (Lively, Animated)</option>
+                    <option value="Sadaltager">Sadaltager (Knowledgeable)</option>
+                    <option value="Schedar">Schedar (Even, Balanced)</option>
+                    <option value="Umbriel">Umbriel (Easy-going, Relaxed)</option>
+                    <option value="Zubenelgenubi">Zubenelgenubi (Casual, Natural)</option>
+                  </optgroup>
+                </select>
+              </div>
+            )}
+            <input
+              className="input"
+              type="password"
+              placeholder="Optional Free-Tier Live Duplex API Key (unbilled AI Studio)"
+              value={(form as Record<string, string>).gemini_live_free_api_key || ''}
+              onChange={(e) =>
+                setForm({ ...form, gemini_live_free_api_key: e.target.value } as Settings)
+              }
+            />
+          </div>
           <select
             className="select"
             value={form.gemini_model || 'gemini-flash-lite-latest'}
@@ -1155,6 +1249,55 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
               </span>
             )}
           </label>
+
+          <div className="stack" style={{ gap: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>Email-to-Frame (Dedicated Inbox)</span>
+            <input
+              className="input"
+              placeholder="Dedicated email (e.g. familyframe@gmail.com)"
+              value={(form as Record<string, string>).email_frame_user || ''}
+              onChange={(e) => setForm({ ...form, email_frame_user: e.target.value } as Settings)}
+            />
+            <div className="row">
+              <input
+                className="input"
+                type="password"
+                placeholder="App Password"
+                value={(form as Record<string, string>).email_frame_pass || ''}
+                onChange={(e) => setForm({ ...form, email_frame_pass: e.target.value } as Settings)}
+              />
+              <input
+                className="input"
+                placeholder="IMAP Host (imap.gmail.com)"
+                value={(form as Record<string, string>).email_frame_host || 'imap.gmail.com'}
+                onChange={(e) => setForm({ ...form, email_frame_host: e.target.value } as Settings)}
+              />
+            </div>
+            <div className="row">
+              <button
+                className="btn"
+                onClick={async () => {
+                  const f = form as Record<string, string>;
+                  await saveSettings({
+                    email_frame_user: f.email_frame_user || '',
+                    email_frame_pass: f.email_frame_pass || '',
+                    email_frame_host: f.email_frame_host || 'imap.gmail.com',
+                  } as Partial<Settings>);
+                }}
+              >
+                Save Email Settings
+              </button>
+              <button
+                className="btn"
+                onClick={async () => {
+                  const res = await api.post<{ ok: boolean; imported: number }>('/api/photos/email-poll', {});
+                  alert(`Email sync complete: imported ${res.imported} photo(s).`);
+                }}
+              >
+                Sync Email Now
+              </button>
+            </div>
+          </div>
 
           <label className="stack" style={{ gap: 6 }}>
             <span style={{ fontSize: 13, fontWeight: 600 }}>NAS / Local Videography Folder Path (optional)</span>

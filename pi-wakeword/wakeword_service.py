@@ -498,7 +498,20 @@ def main():
 
                     triggered = any(score >= WAKE_THRESHOLD for score in prediction.values())
                     if triggered:
-                        print("\n✨ Wake word detected! Listening for your request...")
+                        print("\n✨ Wake word detected! Checking hub voice mode...")
+                        try:
+                            wake_res = requests.post(f"{HUB_URL}/api/assistant/wake", timeout=3)
+                            if wake_res.ok and wake_res.json().get("voiceMode") in (
+                                "live_free",
+                                "live_paid",
+                                "live_turn",
+                            ):
+                                print("🎙️ Live mode active — handed off to browser.")
+                                time.sleep(2.0)
+                                model.reset()
+                                continue
+                        except Exception:
+                            pass
                         stream.stop()
                         set_voice_active(True)
                         try:
