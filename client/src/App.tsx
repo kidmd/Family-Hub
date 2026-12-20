@@ -294,7 +294,7 @@ export const App: React.FC = () => {
             type: string;
             active?: boolean;
             reply?: string;
-            actions?: { summary: string }[];
+            actions?: { type?: string; summary: string }[];
           };
           if (msg.type === 'voice_state') {
             const active = Boolean(msg.active);
@@ -313,9 +313,14 @@ export const App: React.FC = () => {
             lastActivity.current = Date.now();
             setOverlayMode((prev) => (prev === 'photos' || prev === 'newspaper' ? 'none' : prev));
             if (msg.actions?.some((a) => a.type === 'wake_live_duplex')) {
-              setIdle(false);
               setOverlayMode('none');
-              setVoiceOpen(true);
+              setVoiceOpen((prev) => {
+                if (prev) {
+                  setTimeout(() => setVoiceOpen(true), 50);
+                  return false;
+                }
+                return true;
+              });
             }
             refreshAll();
             const spokenText =
