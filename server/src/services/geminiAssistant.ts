@@ -719,7 +719,15 @@ export async function buildHubContext(): Promise<string> {
   const in15DaysDate = new Date();
   in15DaysDate.setDate(in15DaysDate.getDate() + 15);
 
-  const nowStr = new Date().toLocaleString();
+  const nowStr = new Date().toLocaleString('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
   const hubName = getSetting('hub_name', 'Our Family Hub');
   const assistantName = getSetting('assistant_name', '').trim();
   const members = db.prepare('SELECT name FROM family_members ORDER BY sort_order ASC, id ASC').all() as { name: string }[];
