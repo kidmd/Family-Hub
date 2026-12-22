@@ -523,12 +523,14 @@ def main():
                         if speech_chunks and (silence_chunks >= 2 or len(speech_chunks) >= 16):
                             if len(speech_chunks) >= 4:
                                 audio_f32 = np.concatenate(speech_chunks).astype(np.float32) / 32768.0
+                                peak = float(np.max(np.abs(audio_f32)))
+                                if peak > 0.01:
+                                    audio_f32 = audio_f32 * min(8.0, 0.75 / peak)
                                 try:
                                     segs, _ = whisper_model.transcribe(
                                         audio_f32,
                                         language="en",
                                         beam_size=1,
-                                        initial_prompt="Hey Penny, Okay Penny.",
                                         vad_filter=False,
                                         condition_on_previous_text=False,
                                     )
