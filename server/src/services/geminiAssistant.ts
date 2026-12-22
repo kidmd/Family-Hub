@@ -215,6 +215,14 @@ export async function executeToolCall(
     };
   }
 
+  if (name === 'control_screen') {
+    const screen = String(args.screen || 'overview').trim().toLowerCase();
+    return {
+      action: { type: 'control_screen', summary: screen },
+      toolOutput: { ok: true, screen },
+    };
+  }
+
   if (name === 'lookup_calendar_dates') {
     const startStr = String(args.start_date || '').trim();
     const endStr = String(args.end_date || startStr).trim();
@@ -916,6 +924,22 @@ export async function buildHubContext(): Promise<string> {
 export const GEMINI_TOOLS = [
   {
     functionDeclarations: [
+      {
+        name: 'control_screen',
+        description:
+          'Navigate or switch what is displayed on the Family Hub screen (tabs, photo frame, Gazette newspaper, night sleep clock, morning brief, or weather radar).',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            screen: {
+              type: 'STRING',
+              description:
+                'Target screen: overview, calendar, todos, meals, shopping, disney, draw, puzzles, sonos, settings, photos, newspaper, sleep, morning_brief, or weather.',
+            },
+          },
+          required: ['screen'],
+        },
+      },
       {
         name: 'lookup_calendar_dates',
         description:

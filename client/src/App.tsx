@@ -312,6 +312,27 @@ export const App: React.FC = () => {
           } else if (msg.type === 'assistant_action') {
             lastActivity.current = Date.now();
             setOverlayMode((prev) => (prev === 'photos' || prev === 'newspaper' ? 'none' : prev));
+            const screenAct = msg.actions?.find((a) => a.type === 'control_screen');
+            if (screenAct?.summary) {
+              const target = screenAct.summary.toLowerCase();
+              if (target === 'photos' || target === 'newspaper' || target === 'sleep') {
+                setOverlayMode(target);
+                setVoiceOpen(false);
+              } else if (target === 'morning_brief') {
+                setOverlayMode('none');
+                setMorningBriefOpen(true);
+              } else if (target === 'weather') {
+                setOverlayMode('none');
+                setWeatherModalOpen(true);
+              } else if (
+                ['overview', 'calendar', 'todos', 'meals', 'shopping', 'disney', 'draw', 'puzzles', 'sonos', 'settings'].includes(
+                  target
+                )
+              ) {
+                setOverlayMode('none');
+                setTab(target as NavTab);
+              }
+            }
             if (msg.actions?.some((a) => a.type === 'wake_live_duplex')) {
               sleepSnoozeUntil.current = Date.now() + 15 * 60 * 1000;
               setOverlayMode('none');
