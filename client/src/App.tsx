@@ -351,6 +351,7 @@ export const App: React.FC = () => {
                 }
                 return true;
               });
+              return;
             }
             refreshAll();
             const spokenText =
