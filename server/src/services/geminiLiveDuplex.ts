@@ -8,6 +8,8 @@ import { broadcastHubEvent } from './hubEvents.js';
 const GEMINI_LIVE_WS_URL =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent';
 
+let activeLiveCleanup: (() => void) | null = null;
+
 export function attachGeminiLiveDuplex(server: http.Server): void {
   const wss = new WebSocketServer({ server, path: '/api/live-duplex' });
 
@@ -50,6 +52,9 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
     let closed = false;
     let pendingGoodbyeClose = false;
     let goodbyeFallbackTimer: NodeJS.Timeout | undefined;
+    if (!isPreview && activeLiveCleanup) {
+      activeLiveCleanup();
+    }
     const upstreamWs = new WebSocket(`${GEMINI_LIVE_WS_URL}?key=${encodeURIComponent(apiKey)}`);
 
     let warnTimer: NodeJS.Timeout | undefined;
@@ -58,6 +63,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
     const cleanup = (reason?: string) => {
       if (closed) return;
       closed = true;
+      if (activeLiveCleanup === cleanup) activeLiveCleanup = null;
       if (warnTimer) clearTimeout(warnTimer);
       if (capTimer) clearTimeout(capTimer);
       if (goodbyeFallbackTimer) clearTimeout(goodbyeFallbackTimer);
@@ -69,6 +75,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
       if (upstreamWs.readyState === WebSocket.OPEN) upstreamWs.close();
       if (clientWs.readyState === WebSocket.OPEN) clientWs.close();
     };
+    if (!isPreview) activeLiveCleanup = cleanup;
 
     if (!isFree && !isPreview) {
       // 110s wrap-up cue (10 seconds before 120s cap in Paid mode)

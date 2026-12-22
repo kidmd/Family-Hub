@@ -554,7 +554,7 @@ def main():
                                 "live_turn",
                             ):
                                 print("🎙️ Live mode active — handed off to browser.")
-                                cooldown_until = time.time() + 4.0
+                                cooldown_until = time.time() + 12.0
                                 model.reset()
                                 continue
                         except Exception:
