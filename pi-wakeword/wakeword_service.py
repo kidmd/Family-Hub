@@ -46,7 +46,11 @@ SAMPLE_RATE = 16000
 CHUNK_SAMPLES = 1280  # 80ms frame expected by openWakeWord
 
 HUB_URL = os.getenv("HUB_URL", "http://localhost:3000").rstrip("/")
-WAKE_WORD = os.getenv("WAKE_WORD", "hey_jarvis")  # Built-in name OR path to custom .onnx file
+DEFAULT_HEY_PENNY = str(Path(__file__).resolve().parent / "hey_penny.onnx")
+WAKE_WORD = os.getenv(
+    "WAKE_WORD",
+    DEFAULT_HEY_PENNY if Path(DEFAULT_HEY_PENNY).exists() else "hey_jarvis",
+)  # Built-in name OR path to custom .onnx file
 WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.55"))
 SILENCE_SECONDS = float(os.getenv("SILENCE_SECONDS", "2.0"))
 FOLLOWUP_WAIT_SECONDS = float(os.getenv("FOLLOWUP_WAIT_SECONDS", "10.0"))
@@ -473,19 +477,11 @@ def load_wakeword_model():
 def main():
     device_index = int(MIC_DEVICE) if MIC_DEVICE.isdigit() else (MIC_DEVICE or None)
     model = load_wakeword_model()
-    whisper_model = load_whisper_model()
-    wake_phrases = [
-        p.strip().lower()
-        for p in os.getenv("WAKE_PHRASES", "hey penny,ok penny,okay penny").split(",")
-        if p.strip()
-    ]
-    print(f"🎙️ Listening locally for {wake_phrases} (and '{WAKE_WORD}') -> {HUB_URL}")
+    load_whisper_model()
+    print(f"🎙️ Listening locally for '{WAKE_WORD}' (threshold={WAKE_THRESHOLD}) -> {HUB_URL}")
     print("   Press Ctrl+C to stop.")
 
     cooldown_until = 0.0
-    speech_chunks = []
-    silence_chunks = 0
-    speech_rms_threshold = float(os.getenv("WAKE_RMS_THRESHOLD", "120"))
 
     while True:
         try:
@@ -503,51 +499,10 @@ def main():
 
                     now = time.time()
                     if now < cooldown_until:
-                        speech_chunks.clear()
-                        silence_chunks = 0
                         continue
 
                     triggered = any(score >= WAKE_THRESHOLD for score in prediction.values())
-
-                    # Local VAD + faster-whisper check for "Hey Penny"
-                    if not triggered and whisper_model is not None:
-                        rms = float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2)))
-                        if rms >= speech_rms_threshold:
-                            speech_chunks.append(pcm.copy())
-                            silence_chunks = 0
-                        elif speech_chunks:
-                            speech_chunks.append(pcm.copy())
-                            silence_chunks += 1
-
-                        # Transcribe short utterance once 0.16s silence passes or 1.3s reached
-                        if speech_chunks and (silence_chunks >= 2 or len(speech_chunks) >= 16):
-                            if len(speech_chunks) >= 4:
-                                audio_f32 = np.concatenate(speech_chunks).astype(np.float32) / 32768.0
-                                peak = float(np.max(np.abs(audio_f32)))
-                                if peak > 0.01:
-                                    audio_f32 = audio_f32 * min(8.0, 0.75 / peak)
-                                try:
-                                    segs, _ = whisper_model.transcribe(
-                                        audio_f32,
-                                        language="en",
-                                        beam_size=1,
-                                        vad_filter=False,
-                                        condition_on_previous_text=False,
-                                    )
-                                    heard = " ".join(s.text.strip() for s in segs).strip().lower()
-                                    heard_clean = re.sub(r"[^a-z0-9\s]", "", heard)
-                                    if heard:
-                                        print(f"   👂 Heard: {heard}")
-                                    if any(phrase in heard_clean for phrase in wake_phrases):
-                                        triggered = True
-                                except Exception:
-                                    pass
-                            speech_chunks.clear()
-                            silence_chunks = 0
-
                     if triggered:
-                        speech_chunks.clear()
-                        silence_chunks = 0
                         print("\n✨ Wake word detected! Checking hub voice mode...")
                         try:
                             wake_res = requests.post(f"{HUB_URL}/api/assistant/wake", timeout=3)
