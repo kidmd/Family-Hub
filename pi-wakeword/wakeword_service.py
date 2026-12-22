@@ -485,7 +485,7 @@ def main():
     cooldown_until = 0.0
     speech_chunks = []
     silence_chunks = 0
-    speech_rms_threshold = float(os.getenv("WAKE_RMS_THRESHOLD", "300"))
+    speech_rms_threshold = float(os.getenv("WAKE_RMS_THRESHOLD", "120"))
 
     while True:
         try:

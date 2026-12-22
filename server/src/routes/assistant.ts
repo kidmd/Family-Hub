@@ -8,9 +8,16 @@ import { getMonthlyUsageSummary, recordSttUsage, recordTtsUsage } from '../servi
 
 export const assistantRouter = Router();
 
+let lastWakeBroadcastAt = 0;
+
 assistantRouter.post('/assistant/wake', (_req, res) => {
   const voiceMode = getSetting('voice_mode', 'standard');
-  if (voiceMode === 'live_free' || voiceMode === 'live_paid' || voiceMode === 'live_turn') {
+  const now = Date.now();
+  if (
+    (voiceMode === 'live_free' || voiceMode === 'live_paid' || voiceMode === 'live_turn') &&
+    now - lastWakeBroadcastAt > 5000
+  ) {
+    lastWakeBroadcastAt = now;
     broadcastHubEvent({
       type: 'assistant_action',
       actions: [

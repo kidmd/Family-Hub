@@ -219,6 +219,13 @@ export const VoiceAssistantModal: React.FC<Props> = ({
     };
 
     ws.onclose = () => {
+      while (activeSources.length > 0) {
+        try {
+          activeSources.pop()?.stop();
+        } catch {
+          // ignore
+        }
+      }
       if (cancelled) return;
       setLiveDuplexActive(false);
       onListeningChange?.(false);
