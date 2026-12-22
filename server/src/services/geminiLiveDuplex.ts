@@ -78,7 +78,9 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
     if (!isPreview) activeLiveCleanup = cleanup;
 
     if (!isFree && !isPreview) {
-      // 110s wrap-up cue (10 seconds before 120s cap in Paid mode)
+      const capMs = isTurnBased ? 300_000 : 120_000;
+      const warnMs = capMs - 10_000;
+      // 10-second wrap-up cue before Paid session cap (5 min for Live Turn-Based, 2 min for Live Duplex)
       warnTimer = setTimeout(() => {
         if (upstreamWs.readyState === WebSocket.OPEN) {
           upstreamWs.send(
@@ -99,12 +101,12 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
             })
           );
         }
-      }, 110_000);
+      }, warnMs);
 
-      // 120s hard cap -> handoff to Standard mode (Paid mode only)
+      // Hard cap -> handoff to Standard mode (Paid mode only)
       capTimer = setTimeout(() => {
         cleanup('handoff_standard');
-      }, 120_000);
+      }, capMs);
     }
 
     upstreamWs.on('open', async () => {
