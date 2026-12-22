@@ -78,9 +78,9 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
     if (!isPreview) activeLiveCleanup = cleanup;
 
     if (!isFree && !isPreview) {
-      const capMs = isTurnBased ? 300_000 : 120_000;
+      const capMs = isTurnBased ? 300_000 : 60_000;
       const warnMs = capMs - 10_000;
-      // 10-second wrap-up cue before Paid session cap (5 min for Live Turn-Based, 2 min for Live Duplex)
+      // 10-second wrap-up cue before Paid session cap (5 min for Live Turn-Based, 1 min for Live Duplex)
       warnTimer = setTimeout(() => {
         if (upstreamWs.readyState === WebSocket.OPEN) {
           upstreamWs.send(
