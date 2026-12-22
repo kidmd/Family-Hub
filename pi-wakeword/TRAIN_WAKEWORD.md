@@ -1,82 +1,29 @@
-# Training a Custom `Hey Penny` Wake Word (openWakeWord)
+# Training a Custom Wake Word (`Hey Penny`, etc.) with openWakeWord
 
-This guide walks through creating a dedicated `hey_penny.onnx` neural wake-word model for `pi-wakeword/wakeword_service.py` (no paid accounts or work email required).
+Everything is already installed and pinned in your WSL2 Ubuntu environment at `~/oww-train`.
 
----
-
-## Option A: Local / Docker Trainer (Most Reliable)
-
-The original 2023 Google Colab notebook often breaks due to newer Colab Python/PyTorch versions. Running inside a pinned Linux container (via Docker Desktop on Windows or WSL2 Ubuntu) avoids all dependency mismatches.
-
-### 1. Prerequisites
-- **Docker Desktop** (or **WSL2 Ubuntu** on Windows)
-- ~5 GB free disk space (for synthetic speech datasets & Piper TTS)
-
-### 2. Clone & Prepare the Training Environment
-In WSL2 Ubuntu (or a Linux terminal):
-
+## One-Command Retraining (Future Wake Words)
+Open **Ubuntu** from the Start menu and run:
 ```bash
-mkdir -p ~/oww-train && cd ~/oww-train
-python3 -m venv .venv
-source .venv/bin/activate
+export PATH="$HOME/.local/bin:$PATH"
+source ~/oww-train/.venv/bin/activate
+export PYTHONPATH=~/oww-train/piper-sample-generator
+cd ~/oww-train/openWakeWord
 
-# Install pinned compatible versions
-pip install "numpy<2" torch torchaudio onnxruntime openwakeword piper-tts piper-phonemize mutagen==1.47.0 scipy scikit-learn tqdm pyyaml
+# Replace "hey_penny" / "hey penny" with any new phrase:
+cp examples/custom_model.yml ../custom_wake.yml
+sed -i 's/my_model/hey_penny/g; s/hey_mycroft/hey penny/g; s|./piper-sample-generator|../piper-sample-generator|g; s/n_samples: 10000/n_samples: 2000/g' ../custom_wake.yml
+
+python3 openwakeword/train.py --training_config ../custom_wake.yml --generate_clips
+python3 openwakeword/train.py --training_config ../custom_wake.yml --augment_clips
+python3 openwakeword/train.py --training_config ../custom_wake.yml --train_model
+
+# Copy the finished .onnx straight into Family Hub:
+cp my_custom_model/*.onnx /mnt/c/Users/Kiddi/Desktop/Family-Hub/pi-wakeword/
 ```
 
-### 3. Configure `hey_penny.yml`
-Create a config file `hey_penny.yml`:
-
-```yaml
-model_name: "hey_penny"
-target_phrase:
-  - "hey penny"
-custom_negative_phrases:
-  - "hey benny"
-  - "hey jenny"
-  - "penny"
-n_samples: 5000
-n_samples_val: 1000
-tts_batch_size: 50
-augmentation_batch_size: 16
-steps: 10000
-max_negative_weight: 1500
-target_false_positives_per_hour: 0.2
-output_dir: "./output"
-```
-
-### 4. Generate Synthetic Samples & Train
-```bash
-git clone https://github.com/dscripka/openWakeWord.git
-cd openWakeWord
-python3 openwakeword/train.py --training_config ../hey_penny.yml --generate_clips
-python3 openwakeword/train.py --training_config ../hey_penny.yml --augment_clips
-python3 openwakeword/train.py --training_config ../hey_penny.yml --train_model
-```
-
-When finished, your trained model will be at:
-```text
-output/hey_penny.onnx
-```
-
----
-
-## Option B: Pre-Trained Community Models (Fastest)
-If you want an instant `.onnx` without training:
-1. Browse [`fwartner/home-assistant-wakewords-collection`](https://github.com/fwartner/home-assistant-wakewords-collection/tree/main/en).
-2. Download any `.onnx` file you like (e.g., `hey_jarvis.onnx` or another English wake word).
-
----
-
-## Activating `hey_penny.onnx` in Family Hub
-
-1. Copy `hey_penny.onnx` into:
-   ```text
-   C:\Users\Kiddi\Desktop\Family-Hub\pi-wakeword\hey_penny.onnx
-   ```
-2. Set the `WAKE_WORD` environment variable (or update the default in `pi-wakeword/wakeword_service.py`):
-   ```powershell
-   $env:WAKE_WORD = "C:\Users\Kiddi\Desktop\Family-Hub\pi-wakeword\hey_penny.onnx"
-   & "C:\Users\Kiddi\Desktop\Family-Hub\pi-wakeword\.venv\Scripts\python.exe" -u "C:\Users\Kiddi\Desktop\Family-Hub\pi-wakeword\wakeword_service.py"
-   ```
-3. *(Optional)* Tune `WAKE_THRESHOLD` (default `0.55`) lower (e.g., `0.45`) for easier triggers or higher (e.g., `0.65`) to reduce false positives.
+## Exact Working Dependency Versions (If Setting Up Fresh)
+- Python **3.11** (via `uv venv --python 3.11 .venv`)
+- `numpy<2`, `scipy==1.14.1`, `torch==2.5.1`, `torchaudio==2.5.1`
+- `webrtcvad-wheels`, `piper-sample-generator` checked out at tag **`v2.0.0`** (`--no-deps`)
+- `openwakeword`, `onnxruntime`, `piper-tts`, `piper-phonemize`, `mutagen==1.47.0`, `pronouncing`, `datasets`, `deep-phonemizer`, `torchinfo`, `torchmetrics`, `speechbrain`, `audiomentations`, `torch-audiomentations`, `acoustics`
