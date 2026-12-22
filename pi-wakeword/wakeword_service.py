@@ -501,7 +501,10 @@ def main():
                     if now < cooldown_until:
                         continue
 
-                    triggered = any(score >= WAKE_THRESHOLD for score in prediction.values())
+                    max_score = max(prediction.values(), default=0.0)
+                    if max_score >= 0.05:
+                        print(f"   📊 wake score: {max_score:.3f}")
+                    triggered = max_score >= WAKE_THRESHOLD
                     if triggered:
                         print("\n✨ Wake word detected! Checking hub voice mode...")
                         try:
