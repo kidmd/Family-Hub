@@ -475,7 +475,7 @@ def main():
     whisper_model = load_whisper_model()
     wake_phrases = [
         p.strip().lower()
-        for p in os.getenv("WAKE_PHRASES", "hey penny,hey, penny,ok penny,okay penny").split(",")
+        for p in os.getenv("WAKE_PHRASES", "hey penny,ok penny,okay penny").split(",")
         if p.strip()
     ]
     print(f"🎙️ Listening locally for {wake_phrases} (and '{WAKE_WORD}') -> {HUB_URL}")
@@ -531,9 +531,10 @@ def main():
                                         condition_on_previous_text=False,
                                     )
                                     heard = " ".join(s.text.strip() for s in segs).strip().lower()
+                                    heard_clean = re.sub(r"[^a-z0-9\s]", "", heard)
                                     if heard:
                                         print(f"   👂 Heard: {heard}")
-                                    if any(phrase in heard for phrase in wake_phrases):
+                                    if any(phrase in heard_clean for phrase in wake_phrases):
                                         triggered = True
                                 except Exception:
                                     pass
