@@ -13,6 +13,7 @@ import base64
 import collections
 import io
 import os
+import re
 import queue
 import shutil
 import subprocess
@@ -484,7 +485,7 @@ def main():
     cooldown_until = 0.0
     speech_chunks = []
     silence_chunks = 0
-    speech_rms_threshold = float(os.getenv("WAKE_RMS_THRESHOLD", "420"))
+    speech_rms_threshold = float(os.getenv("WAKE_RMS_THRESHOLD", "300"))
 
     while True:
         try:
