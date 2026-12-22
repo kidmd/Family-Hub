@@ -151,6 +151,7 @@ export const App: React.FC = () => {
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voiceHandsFree, setVoiceHandsFree] = useState(false);
   const [voiceConnected, setVoiceConnected] = useState(false);
   const [modalMicListening, setModalMicListening] = useState(false);
   const [morningBriefOpen, setMorningBriefOpen] = useState(false);
@@ -336,6 +337,7 @@ export const App: React.FC = () => {
             if (msg.actions?.some((a) => a.type === 'wake_live_duplex')) {
               sleepSnoozeUntil.current = Date.now() + 15 * 60 * 1000;
               setOverlayMode('none');
+              setVoiceHandsFree(true);
               setVoiceOpen((prev) => {
                 if (prev) {
                   setTimeout(() => setVoiceOpen(true), 50);
@@ -637,7 +639,10 @@ export const App: React.FC = () => {
             <button
               className="icon-btn"
               style={{ background: 'linear-gradient(135deg, #f3be52 0%, #f7cf78 100%)', color: '#252b4a', borderColor: '#eab340' }}
-              onClick={() => setVoiceOpen(true)}
+              onClick={() => {
+                setVoiceHandsFree(false);
+                setVoiceOpen(true);
+              }}
               title={settings.assistant_name ? `Talk to ${settings.assistant_name}` : 'Talk to Family Hub & Google Gemini'}
             >
               <Mic size={18} />
@@ -855,7 +860,11 @@ export const App: React.FC = () => {
       {/* Voice & Google Gemini Assistant Modal */}
       <VoiceAssistantModal
         open={voiceOpen}
-        onClose={() => setVoiceOpen(false)}
+        handsFree={voiceHandsFree}
+        onClose={() => {
+          setVoiceOpen(false);
+          setVoiceHandsFree(false);
+        }}
         onActionCompleted={refreshAll}
         onListeningChange={setModalMicListening}
         geminiConfigured={Boolean(settings.gemini_api_key)}

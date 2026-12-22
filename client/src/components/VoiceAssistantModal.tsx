@@ -18,6 +18,7 @@ interface ChatEntry {
 
 interface Props {
   open: boolean;
+  handsFree?: boolean;
   onClose: () => void;
   onActionCompleted: () => void;
   onListeningChange?: (listening: boolean) => void;
@@ -59,6 +60,7 @@ const EXAMPLE_PROMPTS = [
 
 export const VoiceAssistantModal: React.FC<Props> = ({
   open,
+  handsFree = false,
   onClose,
   onActionCompleted,
   onListeningChange,
@@ -229,6 +231,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
       if (cancelled) return;
       setLiveDuplexActive(false);
       onListeningChange?.(false);
+      if (handsFree) onClose();
     };
 
     return () => {
@@ -246,6 +249,57 @@ export const VoiceAssistantModal: React.FC<Props> = ({
   }, [open, onListeningChange]);
 
   if (!open) return null;
+
+  if (handsFree) {
+    return (
+      <div
+        style={{
+          position: 'fixed',
+          bottom: 24,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          zIndex: 260,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          padding: '12px 20px',
+          borderRadius: 999,
+          background: 'linear-gradient(135deg, rgba(25, 55, 109, 0.95), rgba(37, 99, 235, 0.92))',
+          border: '1.5px solid rgba(147, 197, 253, 0.7)',
+          boxShadow: '0 12px 36px rgba(0, 0, 0, 0.45)',
+          color: '#ffffff',
+          fontSize: 15,
+          fontWeight: 600,
+        }}
+      >
+        <Mic size={18} />
+        <span>
+          {liveDuplexActive
+            ? `${assistantName || 'Penny'} is listening…`
+            : `Connecting to ${assistantName || 'Penny'}…`}
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          title="End conversation"
+          style={{
+            background: 'rgba(255,255,255,0.18)',
+            border: 'none',
+            borderRadius: 999,
+            color: '#fff',
+            width: 26,
+            height: 26,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+        >
+          <X size={14} />
+        </button>
+      </div>
+    );
+  }
 
   const speakText = (text: string) => {
     if (!speakAloud) return;
