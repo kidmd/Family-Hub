@@ -152,6 +152,7 @@ export const App: React.FC = () => {
   }, []);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voiceHandsFree, setVoiceHandsFree] = useState(false);
+  const [photoCommand, setPhotoCommand] = useState<{ action: string; nonce: number } | null>(null);
   const [voiceConnected, setVoiceConnected] = useState(false);
   const [modalMicListening, setModalMicListening] = useState(false);
   const [morningBriefOpen, setMorningBriefOpen] = useState(false);
@@ -316,9 +317,14 @@ export const App: React.FC = () => {
             const screenAct = msg.actions?.find((a) => a.type === 'control_screen');
             if (screenAct?.summary) {
               const target = screenAct.summary.toLowerCase();
-              if (target === 'photos' || target === 'newspaper' || target === 'sleep') {
+              if (target === 'photos' || target === 'newspaper') {
                 setOverlayMode(target);
+              } else if (target === 'sleep') {
+                setOverlayMode('sleep');
                 setVoiceOpen(false);
+              } else if (['next_photo', 'prev_photo', 'pause_photos', 'resume_photos', 'hide_photo'].includes(target)) {
+                setOverlayMode('photos');
+                setPhotoCommand({ action: target, nonce: Date.now() });
               } else if (target === 'morning_brief') {
                 setOverlayMode('none');
                 setMorningBriefOpen(true);
@@ -1003,6 +1009,7 @@ export const App: React.FC = () => {
       {overlayMode !== 'none' && (
         <ScreensaverOverlay
           mode={overlayMode}
+          photoCommand={photoCommand}
           hubName={settings.hub_name || 'Our Family Hub'}
           photos={photos}
           onThisDay={onThisDay}

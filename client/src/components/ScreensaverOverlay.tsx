@@ -38,6 +38,7 @@ interface Props {
   bubbleHockey?: BubbleHockeyPayload | null;
   puzzles?: TodayPuzzlesPayload | null;
   activeTimerLabel?: string | null;
+  photoCommand?: { action: string; nonce: number } | null;
   onWake: () => void;
   onOpenPuzzles?: (game?: 'connections' | 'crossword') => void;
 }
@@ -130,6 +131,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
   bubbleHockey = null,
   puzzles = null,
   activeTimerLabel,
+  photoCommand,
   onWake,
   onOpenPuzzles,
 }) => {
@@ -317,6 +319,26 @@ export const ScreensaverOverlay: React.FC<Props> = ({
     }, ms);
     return () => clearInterval(t);
   }, [mode, activePhotoPool.length, intervalSeconds, customIntervalSec, isPaused, goNext]);
+
+  useEffect(() => {
+    if (!photoCommand || mode !== 'photos') return;
+    if (photoCommand.action === 'next_photo') goNext();
+    else if (photoCommand.action === 'prev_photo') goPrev();
+    else if (photoCommand.action === 'pause_photos') setIsPaused(true);
+    else if (photoCommand.action === 'resume_photos') setIsPaused(false);
+    else if (photoCommand.action === 'hide_photo' && currentPhoto) {
+      setHiddenIds((prev) => {
+        const next = new Set(prev);
+        next.add(currentPhoto.id);
+        try {
+          localStorage.setItem('family-hub-hidden-photos', JSON.stringify(Array.from(next)));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    }
+  }, [photoCommand, mode, goNext, goPrev, currentPhoto]);
 
   useEffect(() => {
     if (!showControls) return;
