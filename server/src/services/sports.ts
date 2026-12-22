@@ -75,6 +75,22 @@ const ESPN_TEAMS: EspnTeamConfig[] = [
     espnPath: 'football/nfl/teams/2',
   },
   {
+    id: 'kansas-city-chiefs',
+    name: 'Kansas City Chiefs',
+    shortName: 'KC Chiefs',
+    sport: 'NFL',
+    icon: '🏈',
+    espnPath: 'football/nfl/teams/12',
+  },
+  {
+    id: 'la-rams',
+    name: 'Los Angeles Rams',
+    shortName: 'LA Rams',
+    sport: 'NFL',
+    icon: '🏈',
+    espnPath: 'football/nfl/teams/14',
+  },
+  {
     id: 'la-kings',
     name: 'Los Angeles Kings',
     shortName: 'LA Kings',
