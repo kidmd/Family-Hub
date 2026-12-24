@@ -348,7 +348,7 @@ textarea {
 .main-content {
   grid-row: 2;
   overflow-y: auto;
-  padding: 20px 26px;
+  padding: 12px 24px;
   height: 100%;
 }
 

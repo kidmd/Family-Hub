@@ -518,21 +518,21 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       {/* Top Bar: Mode Switcher + Status + Action */}
       <div
         className="card"
         style={{
-          padding: '12px 18px',
+          padding: '8px 14px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
+          gap: 10,
           flexWrap: 'wrap',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 22, margin: 0 }}>
+          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 19, margin: 0 }}>
             🧩 Daily Puzzle Corner
           </h2>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -728,10 +728,10 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
             maxWidth: 820,
             width: '100%',
             margin: '0 auto',
-            padding: '18px 22px',
+            padding: '12px 16px',
             display: 'flex',
             flexDirection: 'column',
-            gap: 12,
+            gap: 8,
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
@@ -820,9 +820,9 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
                     key={word}
                     onClick={() => toggleWord(word)}
                     style={{
-                      minHeight: 68,
-                      padding: '8px 10px',
-                      borderRadius: 14,
+                      minHeight: 54,
+                      padding: '6px 8px',
+                      borderRadius: 12,
                       border: selected ? '2px solid var(--gold)' : '2px solid var(--border)',
                       background: selected ? '#26221e' : 'var(--bg-elevated, #fffdf8)',
                       color: selected ? '#f8f3e6' : 'var(--text)',
@@ -1111,7 +1111,7 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
           </div>
 
           {/* Right Column: Clues + Touch QWERTY Keyboard */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {/* Celebratory Banner on Solve */}
             {cwCompleted && (
               <div
@@ -1252,9 +1252,9 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
                     <button
                       onClick={() => setCwDir((d) => (d === 'across' ? 'down' : 'across'))}
                       style={{
-                        height: 48,
-                        padding: '0 12px',
-                        borderRadius: 10,
+                        height: 38,
+                        padding: '0 10px',
+                        borderRadius: 8,
                         border: '1px solid var(--border)',
                         background: 'rgba(200, 149, 46, 0.16)',
                         color: 'var(--text)',
@@ -1273,8 +1273,8 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
                       style={{
                         flex: '1 1 0',
                         maxWidth: 52,
-                        height: 48,
-                        borderRadius: 10,
+                        height: 38,
+                        borderRadius: 8,
                         border: '1px solid var(--border)',
                         background: 'var(--bg-elevated, #fffdf8)',
                         color: 'var(--text)',
@@ -1291,9 +1291,9 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
                     <button
                       onClick={handleCrosswordBackspace}
                       style={{
-                        height: 48,
-                        padding: '0 14px',
-                        borderRadius: 10,
+                        height: 38,
+                        padding: '0 12px',
+                        borderRadius: 8,
                         border: '1px solid var(--border)',
                         background: '#26221e',
                         color: '#f8f3e6',
