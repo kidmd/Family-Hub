@@ -130,6 +130,26 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
         'en-IN': ' with a natural Indian English accent',
       };
       const accentHint = accentHintMap[liveLocale] || '';
+      const nowDate = new Date();
+      const localDayStr = nowDate.toLocaleDateString('en-US', {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      });
+      const localTimeStr = nowDate.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      });
+      const tomorrowDate = new Date(nowDate);
+      tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+      const tomorrowStr = tomorrowDate.toLocaleDateString('en-US', {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+      });
+      const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
       upstreamWs.send(
         JSON.stringify({
           setup: {
@@ -151,7 +171,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
                 {
                   text: isPreview
                     ? `You are Penny on the ${hubName}. Always speak and respond in English only, regardless of the voice or locale setting${accentHint}.`
-                    : `Always speak and respond in English only, regardless of the voice or locale setting${accentHint}. Never switch to another language. Today's exact local date and time is ${new Date().toLocaleString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })} — always trust this exact weekday and date. Pronounce the family name "Reinsvold" as "Rhine-z-vold" (Rhine like the river Rhine, with a Z sound, then vold). You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. For calendar dates beyond the next 14 days or in the past, use the lookup_calendar_dates tool to check the filtered family calendar. If information is still not available, say so honestly rather than guessing. NEVER call end_conversation right after answering a question—always stay on the line and ask if there is anything else you can help with. ONLY call end_conversation AFTER the user explicitly says no, nothing else, that's all, or goodbye, and always say a brief friendly goodbye before ending.\n\n${hubContext}`,
+                    : `Always speak and respond in English only, regardless of the voice or locale setting${accentHint}. Never switch to another language. CRITICAL DATE RULE: Ignore UTC time completely! The family is in ${localTz}. Right now locally it is ${localDayStr} at ${localTimeStr}. TODAY is ${localDayStr} (NOT ${tomorrowStr}). Tomorrow is ${tomorrowStr}. Always trust this exact local weekday and date. Pronounce the family name "Reinsvold" as "Rhine-z-vold" (Rhine like the river Rhine, with a Z sound, then vold). You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. For calendar dates beyond the next 14 days or in the past, use the lookup_calendar_dates tool to check the filtered family calendar. If information is still not available, say so honestly rather than guessing. NEVER call end_conversation right after answering a question—always stay on the line and ask if there is anything else you can help with. ONLY call end_conversation AFTER the user explicitly says no, nothing else, that's all, or goodbye, and always say a brief friendly goodbye before ending.\n\n${hubContext}`,
                 },
               ],
             },

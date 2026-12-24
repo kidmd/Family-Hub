@@ -890,7 +890,7 @@ export async function buildHubContext(): Promise<string> {
   return [
     `Hub Name: ${hubName}`,
     ...(assistantName ? [`Your Name: ${assistantName}`] : []),
-    `Current Local Date/Time: ${nowStr} (ISO date: ${today})`,
+    `Current Local Date/Time: ${nowStr} (ISO date: ${today}, ignore UTC — TODAY is ${today})`,
     `Family Members: ${members.map((m) => m.name).join(', ') || 'None added yet'}`,
     `Weather & Forecast: ${weatherLine}`,
     `Today's Events: ${todayEventLines.length ? todayEventLines.join('; ') : 'None'}`,
