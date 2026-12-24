@@ -351,6 +351,10 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
       }
     };
     addBatch(todayPhotos);
+    // Seed seenHashes with recent shared/local photos so they are never duplicated from daily cache folders
+    for (const sp of getRecentSharedPhotosSync(SHARED_DISPLAY_DAYS)) {
+      seenHashes.add(crypto.createHash('sha1').update(sp.id).digest('hex'));
+    }
     const keys = Object.keys(history)
       .filter((k) => k >= cutoffKey && k <= dateKey)
       .sort((a, b) => b.localeCompare(a));
@@ -1160,6 +1164,7 @@ export async function getCachedEnhancedPhotoPath(id: string, targetDateKey?: str
 async function prewarmDailyPhotoCache(photos: OnThisDayPhoto[], targetDateKey?: string): Promise<void> {
   // Process quietly in background (2 concurrent) so daily Gazette photos load instantaneously
   await mapWithConcurrency(photos, 2, async (p) => {
+    if (p.id.startsWith('shared:') || p.id.startsWith('local:')) return;
     await getCachedEnhancedPhotoPath(p.id, targetDateKey).catch(() => null);
   });
 }

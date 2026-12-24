@@ -562,7 +562,11 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                         />
                       </div>
                       <figcaption className="newspaper-caption">
-                        From the {hubName} Archives · {currentPhoto.name.replace(/\.[^.]+$/, '')}
+                        {currentPhoto.id.startsWith('shared:') ||
+                        currentPhoto.id.startsWith('local:') ||
+                        /^shared/i.test(currentPhoto.label || '')
+                          ? currentPhoto.label || 'Recently Shared'
+                          : 'From the Reinsvold Archives'}
                       </figcaption>
                     </>
                   ) : (
