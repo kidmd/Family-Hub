@@ -338,12 +338,14 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
     const cutoffKey = getDateKeyFor(cutoff).dateKey;
 
     const seen = new Set<string>();
+    const seenHashes = new Set<string>();
     const merged: OnThisDayPhoto[] = [];
     // Today first, then previous days newest -> oldest
     const addBatch = (batch: OnThisDayPhoto[]) => {
       for (const p of batch) {
         if (p?.id && !seen.has(p.id)) {
           seen.add(p.id);
+          seenHashes.add(crypto.createHash('sha1').update(p.id).digest('hex'));
           merged.push(p);
         }
       }
@@ -375,6 +377,8 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
           for (const f of files) {
             if (!f.isFile()) continue;
             if (!ALLOWED_EXTENSIONS.has(path.extname(f.name).toLowerCase())) continue;
+            const fileHash = f.name.replace(/\.[^.]+$/, '');
+            if (seenHashes.has(fileHash)) continue;
             const cid = `cache:${dir.name}:${Buffer.from(f.name).toString('base64url')}`;
             if (!seen.has(cid)) {
               seen.add(cid);
