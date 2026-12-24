@@ -703,14 +703,14 @@ export const CalendarView: React.FC<Props> = ({
           </div>
         ) : (
           <div className="card" style={{ padding: 12, flex: 1 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBottom: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, marginBottom: 4 }}>
               {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
                 <div key={d} style={{ textAlign: 'center', fontWeight: 700, fontSize: 12, color: 'var(--text-muted)' }}>
                   {d}
                 </div>
               ))}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
               {monthDays.map((d) => {
                 const iso = toLocalDateStr(d);
                 const inMonth = d.getMonth() === cursor.getMonth();
@@ -724,9 +724,9 @@ export const CalendarView: React.FC<Props> = ({
                       else openNewModal(iso);
                     }}
                     style={{
-                      minHeight: 96,
-                      padding: 8,
-                      borderRadius: 12,
+                      minHeight: 74,
+                      padding: 5,
+                      borderRadius: 10,
                       background: isToday ? 'var(--gold-soft)' : 'var(--bg)',
                       border: isToday ? '2px solid var(--gold)' : '1px solid var(--border)',
                       opacity: inMonth ? 1 : 0.45,
