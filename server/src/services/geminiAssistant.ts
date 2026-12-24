@@ -927,14 +927,14 @@ export const GEMINI_TOOLS = [
       {
         name: 'control_screen',
         description:
-          'Navigate or control what is displayed on the Family Hub screen (tabs, photo frame, Gazette newspaper, night sleep clock, morning brief, weather radar, or photo frame playback controls).',
+          'Navigate or control what is displayed on the Family Hub screen (tabs, calendar day/week/month view, photo frame, Gazette newspaper, night sleep clock, morning brief, weather radar, or photo frame playback controls).',
         parameters: {
           type: 'OBJECT',
           properties: {
             screen: {
               type: 'STRING',
               description:
-                'Target screen or photo control: overview, calendar, todos, meals, shopping, disney, draw, puzzles, sonos, settings, photos, newspaper, sleep, morning_brief, weather, next_photo, prev_photo, pause_photos, resume_photos, or hide_photo.',
+                'Target screen or photo control: overview, calendar, calendar_day, calendar_week, calendar_month, todos, meals, shopping, disney, draw, puzzles, sonos, settings, photos, newspaper, sleep, morning_brief, weather, next_photo, prev_photo, pause_photos, resume_photos, or hide_photo.',
             },
           },
           required: ['screen'],

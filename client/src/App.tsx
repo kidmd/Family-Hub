@@ -154,6 +154,7 @@ export const App: React.FC = () => {
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voiceHandsFree, setVoiceHandsFree] = useState(false);
   const [photoCommand, setPhotoCommand] = useState<{ action: string; nonce: number } | null>(null);
+  const [calendarViewCommand, setCalendarViewCommand] = useState<{ mode: 'day' | 'week' | 'month'; nonce: number } | null>(null);
   const [voiceConnected, setVoiceConnected] = useState(false);
   const [modalMicListening, setModalMicListening] = useState(false);
   const [morningBriefOpen, setMorningBriefOpen] = useState(false);
@@ -326,6 +327,11 @@ export const App: React.FC = () => {
               } else if (['next_photo', 'prev_photo', 'pause_photos', 'resume_photos', 'hide_photo'].includes(target)) {
                 setOverlayMode('photos');
                 setPhotoCommand({ action: target, nonce: Date.now() });
+              } else if (target === 'calendar_day' || target === 'calendar_week' || target === 'calendar_month') {
+                const mode = target.replace('calendar_', '') as 'day' | 'week' | 'month';
+                setOverlayMode('none');
+                setTab('calendar');
+                setCalendarViewCommand({ mode, nonce: Date.now() });
               } else if (target === 'morning_brief') {
                 setOverlayMode('none');
                 setMorningBriefOpen(true);
@@ -742,6 +748,7 @@ export const App: React.FC = () => {
             googleStatus={googleStatus}
             isMobile={isMobile}
             openMagicImportSignal={magicImportSignal}
+            viewCommand={calendarViewCommand}
             onRefresh={refreshAll}
           />
         )}

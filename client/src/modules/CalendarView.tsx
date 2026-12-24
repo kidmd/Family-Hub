@@ -12,6 +12,7 @@ interface Props {
   googleStatus: GoogleStatus | null;
   isMobile?: boolean;
   openMagicImportSignal?: number;
+  viewCommand?: { mode: ViewMode; nonce: number } | null;
   onRefresh: () => void;
 }
 
@@ -40,9 +41,18 @@ export const CalendarView: React.FC<Props> = ({
   googleStatus,
   isMobile = false,
   openMagicImportSignal = 0,
+  viewCommand = null,
   onRefresh,
 }) => {
   const [viewMode, setViewMode] = useState<ViewMode>(() => (isMobile ? 'day' : 'week'));
+  const lastHandledViewNonce = React.useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!viewCommand) return;
+    if (lastHandledViewNonce.current === viewCommand.nonce) return;
+    lastHandledViewNonce.current = viewCommand.nonce;
+    setViewMode(viewCommand.mode);
+  }, [viewCommand]);
   const [cursor, setCursor] = useState(() => new Date());
   const [selectedMonthIso, setSelectedMonthIso] = useState(() => toLocalDateStr(new Date()));
   const [filterMember, setFilterMember] = useState<number | 'all' | 'rundisney'>('all');
