@@ -320,8 +320,12 @@ export const ScreensaverOverlay: React.FC<Props> = ({
     return () => clearInterval(t);
   }, [mode, activePhotoPool.length, intervalSeconds, customIntervalSec, isPaused, goNext]);
 
+  const lastHandledPhotoCommandNonce = React.useRef<number | null>(null);
+
   useEffect(() => {
     if (!photoCommand || mode !== 'photos') return;
+    if (lastHandledPhotoCommandNonce.current === photoCommand.nonce) return;
+    lastHandledPhotoCommandNonce.current = photoCommand.nonce;
     if (photoCommand.action === 'next_photo') goNext();
     else if (photoCommand.action === 'prev_photo') goPrev();
     else if (photoCommand.action === 'pause_photos') setIsPaused(true);
