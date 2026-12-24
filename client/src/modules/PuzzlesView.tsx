@@ -1014,7 +1014,7 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
                 padding: 5,
                 borderRadius: 12,
                 width: '100%',
-                maxWidth: 345,
+                maxWidth: 260,
                 margin: '0 auto',
               }}
             >
@@ -1057,7 +1057,7 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
                         borderRadius: 6,
                         background: bg,
                         color: isError ? '#b3261e' : '#1f1c18',
-                        fontSize: 26,
+                        fontSize: 22,
                         fontWeight: 800,
                         cursor: 'pointer',
                         display: 'flex',
