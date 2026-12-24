@@ -306,6 +306,55 @@ function parseCacheSetting(key: string, folder: string, dateKey: string) {
   return null;
 }
 
+function saveRollingHistoryEntry(dateKey: string, photos: OnThisDayPhoto[]): void {
+  try {
+    const raw = getSetting('on_this_day_history', '');
+    const history: Record<string, OnThisDayPhoto[]> = raw ? JSON.parse(raw) : {};
+    history[dateKey] = photos;
+    const cutoff = new Date(`${dateKey}T12:00:00`);
+    cutoff.setDate(cutoff.getDate() - 6); // keep today + prior 6 days = 7 days total
+    const cutoffKey = getDateKeyFor(cutoff).dateKey;
+    for (const k of Object.keys(history)) {
+      if (k < cutoffKey) delete history[k];
+    }
+    setSetting('on_this_day_history', JSON.stringify(history));
+  } catch {
+    // ignore corrupt history
+  }
+}
+
+function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): OnThisDayPhoto[] {
+  try {
+    const raw = getSetting('on_this_day_history', '');
+    const history: Record<string, OnThisDayPhoto[]> = raw ? JSON.parse(raw) : {};
+    const cutoff = new Date(`${dateKey}T12:00:00`);
+    cutoff.setDate(cutoff.getDate() - 6);
+    const cutoffKey = getDateKeyFor(cutoff).dateKey;
+
+    const seen = new Set<string>();
+    const merged: OnThisDayPhoto[] = [];
+    // Today first, then previous days newest -> oldest
+    const addBatch = (batch: OnThisDayPhoto[]) => {
+      for (const p of batch) {
+        if (p?.id && !seen.has(p.id)) {
+          seen.add(p.id);
+          merged.push(p);
+        }
+      }
+    };
+    addBatch(todayPhotos);
+    const keys = Object.keys(history)
+      .filter((k) => k >= cutoffKey && k <= dateKey)
+      .sort((a, b) => b.localeCompare(a));
+    for (const k of keys) {
+      if (Array.isArray(history[k])) addBatch(history[k]);
+    }
+    return merged;
+  } catch {
+    return todayPhotos;
+  }
+}
+
 function loadDiskCache(folder: string, dateKey: string) {
   const current = parseCacheSetting('on_this_day_cache', folder, dateKey);
   if (current) return current;
@@ -471,21 +520,7 @@ export async function runOnThisDayScan(forceRefresh = false, targetDate?: Date):
     let mode: 'exact_day' | 'this_week' | 'this_month' | 'archive' = 'exact_day';
     let chosen: OnThisDayPhoto[];
 
-    if (rangePref === 'week' && (exactDay.length > 0 || thisWeek.length > 0)) {
-      mode = 'this_week';
-      const combinedPool = [...exactDay, ...thisWeek];
-      chosen = await selectVisuallyDistinctByYear(combinedPool, 15, 60);
-      if (chosen.length < 60 && thisMonth.length > 0) {
-        const chosenIds = new Set(chosen.map((p) => p.id));
-        const extraMonth = await selectVisuallyDistinctByYear(
-          thisMonth.filter((p) => !chosenIds.has(p.id)),
-          10,
-          60 - chosen.length
-        );
-        chosen = [...chosen, ...extraMonth];
-      }
-      chosen = shuffle(chosen).slice(0, 60);
-    } else if (exactDay.length > 0) {
+    if (exactDay.length > 0) {
       mode = 'exact_day';
       // Start with visually distinct exact-day photos across all years
       chosen = await selectVisuallyDistinctByYear(exactDay, 15, 60);
@@ -543,12 +578,14 @@ export async function runOnThisDayScan(forceRefresh = false, targetDate?: Date):
     } else {
       cachedOnThisDay = payload;
       setSetting('on_this_day_cache', JSON.stringify(payload));
+      saveRollingHistoryEntry(dateKey, chosen);
     }
-    // Clean up previous days' cached copies and pre-warm enhanced copies in the background
+    // Clean up cached copies older than 7 days and pre-warm enhanced copies in the background
     pruneOldPhotoCaches(dateKey).catch(() => {});
     prewarmDailyPhotoCache(chosen, dateKey).catch(() => {});
+    const returnedPhotos = rangePref === 'week' ? getRollingWeekPhotos(dateKey, chosen) : chosen;
 
-    return { configured: true, accessible: true, scanning: false, mode, photos: chosen };
+    return { configured: true, accessible: true, scanning: false, mode, photos: returnedPhotos };
   } finally {
     scanningOnThisDay = false;
   }
@@ -629,15 +666,18 @@ export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
   }
 
   const { dateKey } = getTodayDateKey();
+  const rangePref = getSetting('on_this_day_range', 'today');
 
   if (!forceRefresh) {
     if (cachedOnThisDay && cachedOnThisDay.root === rootKey && cachedOnThisDay.dateKey === dateKey) {
+      const archivePhotos =
+        rangePref === 'week' ? getRollingWeekPhotos(dateKey, cachedOnThisDay.photos) : cachedOnThisDay.photos;
       return {
         configured: true,
         accessible: true,
         scanning: false,
         mode: cachedOnThisDay.mode,
-        photos: mergeSharedWithArchive(recentShared, cachedOnThisDay.photos),
+        photos: mergeSharedWithArchive(recentShared, archivePhotos),
       };
     }
     const disk = loadDiskCache(rootKey, dateKey);
@@ -645,12 +685,13 @@ export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
       cachedOnThisDay = disk;
       pruneOldPhotoCaches(dateKey).catch(() => {});
       prewarmDailyPhotoCache(disk.photos).catch(() => {});
+      const archivePhotos = rangePref === 'week' ? getRollingWeekPhotos(dateKey, disk.photos) : disk.photos;
       return {
         configured: true,
         accessible: true,
         scanning: false,
         mode: disk.mode,
-        photos: mergeSharedWithArchive(recentShared, disk.photos),
+        photos: mergeSharedWithArchive(recentShared, archivePhotos),
       };
     }
   }

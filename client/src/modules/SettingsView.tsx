@@ -1328,11 +1328,11 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                   api.get('/api/photos/on-this-day?refresh=1').catch(() => {});
                 }}
               >
-                Last Few Days / This Week (±3 days)
+                Rolling Last 7 Days
               </button>
             </div>
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              Choose “This Week” around holidays (like Christmas Eve & Christmas morning) to mix in photos from the surrounding days.
+              “Rolling Last 7 Days” combines today's On This Day photos with the cached batches from the past 6 days—new memories rotate in each day and anything older than a week drops off automatically.
             </span>
           </div>
 
