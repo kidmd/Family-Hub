@@ -340,17 +340,20 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
     const seen = new Set<string>();
     const seenHashes = new Set<string>();
     const merged: OnThisDayPhoto[] = [];
-    // Today first, then previous days newest -> oldest
-    const addBatch = (batch: OnThisDayPhoto[]) => {
+    const isVideoEntry = (p: OnThisDayPhoto) =>
+      p.id.startsWith('vid:') || /\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(p.name || '');
+
+    // Today first, then previous days newest -> oldest (skipping videos from recent/rolling days)
+    const addBatch = (batch: OnThisDayPhoto[], skipVideos = false) => {
       for (const p of batch) {
-        if (p?.id && !seen.has(p.id)) {
-          seen.add(p.id);
-          seenHashes.add(crypto.createHash('sha1').update(p.id).digest('hex'));
-          merged.push(p);
-        }
+        if (!p?.id || seen.has(p.id)) continue;
+        if (skipVideos && isVideoEntry(p)) continue;
+        seen.add(p.id);
+        seenHashes.add(crypto.createHash('sha1').update(p.id).digest('hex'));
+        merged.push(p);
       }
     };
-    addBatch(todayPhotos);
+    addBatch(todayPhotos, true);
     // Seed seenHashes with recent shared/local photos so they are never duplicated from daily cache folders
     for (const sp of getRecentSharedPhotosSync(SHARED_DISPLAY_DAYS)) {
       seenHashes.add(crypto.createHash('sha1').update(sp.id).digest('hex'));
@@ -359,7 +362,7 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
       .filter((k) => k >= cutoffKey && k <= dateKey)
       .sort((a, b) => b.localeCompare(a));
     for (const k of keys) {
-      if (Array.isArray(history[k])) addBatch(history[k]);
+      if (Array.isArray(history[k])) addBatch(history[k], true);
     }
     // Also read directly from existing data/photo-cache/<dateKey>/ folders from the last 7 days
     if (fs.existsSync(PHOTO_CACHE_ROOT)) {
@@ -380,7 +383,8 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
           const files = fs.readdirSync(dirPath, { withFileTypes: true });
           for (const f of files) {
             if (!f.isFile()) continue;
-            if (!ALLOWED_EXTENSIONS.has(path.extname(f.name).toLowerCase())) continue;
+            const ext = path.extname(f.name).toLowerCase();
+            if (!ALLOWED_EXTENSIONS.has(ext) || /\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(ext)) continue;
             const fileHash = f.name.replace(/\.[^.]+$/, '');
             if (seenHashes.has(fileHash)) continue;
             const cid = `cache:${dir.name}:${Buffer.from(f.name).toString('base64url')}`;
