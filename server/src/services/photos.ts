@@ -239,7 +239,13 @@ async function walkPhotosAsync(
 
   for (const entry of entries) {
     if (out.length >= limit) return;
-    if (entry.name.startsWith('.') || entry.name.startsWith('#') || entry.name === '@eaDir' || entry.name === 'Thumbs.db') {
+    if (
+      entry.name.startsWith('.') ||
+      entry.name.startsWith('#') ||
+      entry.name === '@eaDir' ||
+      entry.name === 'Thumbs.db' ||
+      (entry.isDirectory() && /uncle\s*mike/i.test(entry.name))
+    ) {
       continue;
     }
     const fullPath = path.join(currentDir, entry.name);
@@ -348,6 +354,41 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
       .sort((a, b) => b.localeCompare(a));
     for (const k of keys) {
       if (Array.isArray(history[k])) addBatch(history[k]);
+    }
+    // Also read directly from existing data/photo-cache/<dateKey>/ folders from the last 7 days
+    if (fs.existsSync(PHOTO_CACHE_ROOT)) {
+      const cacheDirs = fs.readdirSync(PHOTO_CACHE_ROOT, { withFileTypes: true });
+      const matchingDirs = cacheDirs
+        .filter((d) => d.isDirectory())
+        .map((d) => ({ name: d.name, ms: parseDateKeyMs(d.name) ?? 0 }))
+        .filter((d) => d.ms > 0)
+        .sort((a, b) => b.ms - a.ms);
+      const activeMs = parseDateKeyMs(dateKey) ?? Date.now();
+      const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+      for (const dir of matchingDirs) {
+        if (activeMs - dir.ms > sevenDaysMs || dir.ms > activeMs + 86400000) continue;
+        if (dir.name === dateKey) continue; // today's photos are already added above
+        const dirPath = path.join(PHOTO_CACHE_ROOT, dir.name);
+        try {
+          const files = fs.readdirSync(dirPath, { withFileTypes: true });
+          for (const f of files) {
+            if (!f.isFile()) continue;
+            if (!ALLOWED_EXTENSIONS.has(path.extname(f.name).toLowerCase())) continue;
+            const cid = `cache:${dir.name}:${Buffer.from(f.name).toString('base64url')}`;
+            if (!seen.has(cid)) {
+              seen.add(cid);
+              merged.push({
+                id: cid,
+                name: f.name,
+                year: null,
+                label: `Cached · ${dir.name}`,
+              });
+            }
+          }
+        } catch {
+          // ignore unreadable dir
+        }
+      }
     }
     return merged;
   } catch {
@@ -873,6 +914,18 @@ export async function listNasPhotosAsync(forceRefresh = false): Promise<{
 }
 
 export function resolveNasPhotoPath(id: string): string | null {
+  if (id.startsWith('cache:')) {
+    try {
+      const parts = id.split(':');
+      if (parts.length !== 3) return null;
+      const dateDir = path.basename(parts[1]);
+      const fileName = path.basename(Buffer.from(parts[2], 'base64url').toString('utf8'));
+      const fullPath = path.join(PHOTO_CACHE_ROOT, dateDir, fileName);
+      return fs.existsSync(fullPath) ? fullPath : null;
+    } catch {
+      return null;
+    }
+  }
   if (id.startsWith('shared:')) {
     try {
       const name = Buffer.from(id.slice('shared:'.length), 'base64url').toString('utf8');
