@@ -59,6 +59,7 @@ import { VoiceAssistantModal } from './components/VoiceAssistantModal';
 import { MorningBriefModal } from './components/MorningBriefModal';
 import { CurrentWeatherModal } from './components/CurrentWeatherModal';
 import { PhotoUploadModal } from './components/PhotoUploadModal';
+import { TouchKeyboard } from './components/TouchKeyboard';
 import { getSavedVoiceName, speakWithHubVoice } from './utils/speechVoice';
 import { formatRemaining, getTimerRemainingSeconds, TimersModal } from './components/TimersModal';
 
@@ -995,6 +996,9 @@ export const App: React.FC = () => {
         onClose={() => setPhotoUploadOpen(false)}
         onUploaded={() => refreshPhotos()}
       />
+
+      {/* Global Touchscreen QWERTY Keyboard (desktop/kiosk only) */}
+      <TouchKeyboard />
 
       {/* Current Weather & Radar Modal */}
       {weatherModalOpen && weather && (
