@@ -72,6 +72,15 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
   }, [activeGame]);
   const [loading, setLoading] = useState(true);
   const [dateKey, setDateKey] = useState('');
+  const [customNameModal, setCustomNameModal] = useState<{
+    open: boolean;
+    game: 'connections' | 'crossword';
+    value: string;
+  }>({ open: false, game: 'connections', value: '' });
+  const extraGuestNames = useMemo(
+    () => ['Bobby', 'Lauren'].filter((g) => !members.some((m) => m.name.toLowerCase() === g.toLowerCase())),
+    [members]
+  );
 
   // --- Connections State ---
   const [dailyConnData, setDailyConnData] = useState<{
@@ -890,26 +899,26 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
               style={{
                 background: 'rgba(200, 149, 46, 0.12)',
                 border: '2px solid var(--gold)',
-                borderRadius: 16,
-                padding: '14px 18px',
+                borderRadius: 14,
+                padding: '8px 12px',
                 textAlign: 'center',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 10,
+                gap: 6,
                 alignItems: 'center',
               }}
             >
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700 }}>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700 }}>
                 {connWon
                   ? `🏆 Solved in ${formatClock(connElapsed)} · ${4 - mistakesLeft === 0 ? '0 mistakes!' : `${4 - mistakesLeft} mistake${4 - mistakesLeft === 1 ? '' : 's'}`}`
                   : '📰 Good Effort!'}
               </div>
               {connWon && !connIsBonus && (
                 <>
-                  <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                     Tap your name to add your score to today’s board:
                   </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
                     {members.map((m) => (
                       <button
                         key={m.id}
@@ -919,32 +928,47 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
                         {m.avatar} {m.name}
                       </button>
                     ))}
+                    {extraGuestNames.map((guest) => (
+                      <button
+                        key={guest}
+                        className={`btn btn-sm ${connSolves.some((s) => s.solver_name === guest) ? 'btn-gold' : ''}`}
+                        onClick={() => recordSolve('connections', guest)}
+                      >
+                        {guest}
+                      </button>
+                    ))}
                     <button
                       className={`btn btn-sm ${connSolves.some((s) => s.solver_name === 'Team Family') ? 'btn-gold' : ''}`}
                       onClick={() => recordSolve('connections', 'Team Family')}
                     >
                       🏡 Team Family
                     </button>
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => setCustomNameModal({ open: true, game: 'connections', value: '' })}
+                    >
+                      ✏️ Other Name
+                    </button>
                   </div>
                 </>
               )}
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
                 {!connIsBonus && dailyConnData && (
-                  <button className="btn" onClick={handleBackToDailyConnections}>
+                  <button className="btn btn-sm" onClick={handleBackToDailyConnections}>
                     ↻ Reset for Next Player
                   </button>
                 )}
                 {connIsBonus && (
-                  <button className="btn" onClick={handleBackToDailyConnections}>
+                  <button className="btn btn-sm" onClick={handleBackToDailyConnections}>
                     ← Back to Today’s Daily
                   </button>
                 )}
                 <button
-                  className="btn btn-gold"
+                  className="btn btn-sm btn-gold"
                   onClick={handleNewBonusConnections}
                   disabled={generatingConn}
                 >
-                  <Sparkles size={16} /> Play Another Bonus Puzzle
+                  <Sparkles size={14} /> Play Another Bonus Puzzle
                 </button>
               </div>
             </div>
@@ -1155,11 +1179,26 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
                         {m.avatar} {m.name}
                       </button>
                     ))}
+                    {extraGuestNames.map((guest) => (
+                      <button
+                        key={guest}
+                        className={`btn btn-sm ${cwSolvedBy === guest ? 'btn-gold' : ''}`}
+                        onClick={() => recordSolve('crossword', guest)}
+                      >
+                        {guest}
+                      </button>
+                    ))}
                     <button
                       className={`btn btn-sm ${cwSolvedBy === 'Team Family' ? 'btn-gold' : ''}`}
                       onClick={() => recordSolve('crossword', 'Team Family')}
                     >
                       🏡 Team
+                    </button>
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => setCustomNameModal({ open: true, game: 'crossword', value: '' })}
+                    >
+                      ✏️ Other Name
                     </button>
                   </div>
                 )}
@@ -1310,6 +1349,133 @@ export const PuzzlesView: React.FC<Props> = ({ members, initialGame, onSolved })
                   )}
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Touchscreen Name Entry Modal */}
+      {customNameModal.open && (
+        <div
+          onClick={() => setCustomNameModal((p) => ({ ...p, open: false }))}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 280,
+            background: 'rgba(0, 0, 0, 0.65)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#fffdf8',
+              border: '2px solid var(--gold)',
+              borderRadius: 18,
+              padding: 18,
+              width: '100%',
+              maxWidth: 540,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              boxShadow: '0 20px 56px rgba(0,0,0,0.45)',
+            }}
+          >
+            <div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, textAlign: 'center' }}>
+              Enter Player Name
+            </div>
+            <input
+              className="input"
+              value={customNameModal.value}
+              placeholder="Tap keys below or type..."
+              onChange={(e) => setCustomNameModal((p) => ({ ...p, value: e.target.value }))}
+              style={{ textAlign: 'center', fontSize: 18, fontWeight: 700 }}
+            />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              {KEYBOARD_ROWS.map((rowKeys, rIdx) => (
+                <div key={rIdx} style={{ display: 'flex', justifyContent: 'center', gap: 5 }}>
+                  {rowKeys.map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() =>
+                        setCustomNameModal((p) => ({
+                          ...p,
+                          value: p.value.length === 0 || p.value.endsWith(' ') ? p.value + k : p.value + k.toLowerCase(),
+                        }))
+                      }
+                      style={{
+                        minWidth: 38,
+                        height: 40,
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        background: '#f5efe2',
+                        fontWeight: 700,
+                        fontSize: 15,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {k}
+                    </button>
+                  ))}
+                  {rIdx === 2 && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomNameModal((p) => ({ ...p, value: p.value.slice(0, -1) }))}
+                      style={{
+                        minWidth: 54,
+                        height: 40,
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        background: '#e9dfd0',
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ⌫
+                    </button>
+                  )}
+                </div>
+              ))}
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setCustomNameModal((p) => ({ ...p, value: p.value + ' ' }))}
+                >
+                  Space
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setCustomNameModal((p) => ({ ...p, value: '' }))}
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setCustomNameModal((p) => ({ ...p, open: false }))}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-gold"
+                  onClick={() => {
+                    const clean = customNameModal.value.trim();
+                    if (!clean) return;
+                    recordSolve(customNameModal.game, clean);
+                    setCustomNameModal({ open: false, game: customNameModal.game, value: '' });
+                  }}
+                >
+                  Save Score
+                </button>
+              </div>
             </div>
           </div>
         </div>
