@@ -1308,6 +1308,35 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
           </label>
 
           <div className="stack" style={{ gap: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>On This Day Photo Range</span>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`pill ${((form as Record<string, string>).on_this_day_range || 'today') === 'today' ? 'active' : ''}`}
+                onClick={async () => {
+                  await saveSettings({ on_this_day_range: 'today' } as Partial<Settings>);
+                  api.get('/api/photos/on-this-day?refresh=1').catch(() => {});
+                }}
+              >
+                Just Today
+              </button>
+              <button
+                type="button"
+                className={`pill ${(form as Record<string, string>).on_this_day_range === 'week' ? 'active' : ''}`}
+                onClick={async () => {
+                  await saveSettings({ on_this_day_range: 'week' } as Partial<Settings>);
+                  api.get('/api/photos/on-this-day?refresh=1').catch(() => {});
+                }}
+              >
+                Last Few Days / This Week (±3 days)
+              </button>
+            </div>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              Choose “This Week” around holidays (like Christmas Eve & Christmas morning) to mix in photos from the surrounding days.
+            </span>
+          </div>
+
+          <div className="stack" style={{ gap: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
             <span style={{ fontSize: 13, fontWeight: 700 }}>Email-to-Frame (Dedicated Inbox)</span>
             <input
               className="input"

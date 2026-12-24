@@ -467,10 +467,25 @@ export async function runOnThisDayScan(forceRefresh = false, targetDate?: Date):
       }
     }
 
+    const rangePref = getSetting('on_this_day_range', 'today');
     let mode: 'exact_day' | 'this_week' | 'this_month' | 'archive' = 'exact_day';
     let chosen: OnThisDayPhoto[];
 
-    if (exactDay.length > 0) {
+    if (rangePref === 'week' && (exactDay.length > 0 || thisWeek.length > 0)) {
+      mode = 'this_week';
+      const combinedPool = [...exactDay, ...thisWeek];
+      chosen = await selectVisuallyDistinctByYear(combinedPool, 15, 60);
+      if (chosen.length < 60 && thisMonth.length > 0) {
+        const chosenIds = new Set(chosen.map((p) => p.id));
+        const extraMonth = await selectVisuallyDistinctByYear(
+          thisMonth.filter((p) => !chosenIds.has(p.id)),
+          10,
+          60 - chosen.length
+        );
+        chosen = [...chosen, ...extraMonth];
+      }
+      chosen = shuffle(chosen).slice(0, 60);
+    } else if (exactDay.length > 0) {
       mode = 'exact_day';
       // Start with visually distinct exact-day photos across all years
       chosen = await selectVisuallyDistinctByYear(exactDay, 15, 60);
