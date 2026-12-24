@@ -51,7 +51,7 @@ WAKE_WORD = os.getenv(
     "WAKE_WORD",
     DEFAULT_HEY_PENNY if Path(DEFAULT_HEY_PENNY).exists() else "hey_jarvis",
 )  # Built-in name OR path to custom .onnx file
-WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.20"))
+WAKE_THRESHOLD = float(os.getenv("WAKE_THRESHOLD", "0.50"))
 SILENCE_SECONDS = float(os.getenv("SILENCE_SECONDS", "2.0"))
 FOLLOWUP_WAIT_SECONDS = float(os.getenv("FOLLOWUP_WAIT_SECONDS", "10.0"))
 MAX_RECORD_SECONDS = float(os.getenv("MAX_RECORD_SECONDS", "18.0"))
