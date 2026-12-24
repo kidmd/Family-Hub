@@ -382,12 +382,12 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
               const histMatch = Object.values(history)
                 .flat()
                 .find((hp) => hp?.name === f.name);
-              const yearStr = histMatch?.year ? `, ${histMatch.year}` : '';
+              const yearVal = histMatch?.year ?? null;
               merged.push({
                 id: cid,
                 name: f.name,
-                year: histMatch?.year ?? null,
-                label: `This Week · ${dirMonthDay}${yearStr}`,
+                year: yearVal,
+                label: yearVal ? `This Week in ${yearVal} · ${dirMonthDay}` : `This Week · ${dirMonthDay}`,
               });
             }
           }
