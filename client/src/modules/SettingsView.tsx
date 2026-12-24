@@ -579,6 +579,9 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                   <option value="en-GB">UK English (en-GB)</option>
                   <option value="en-AU">Australian (en-AU)</option>
                   <option value="en-IN">Indian English (en-IN)</option>
+                  <option value="de-DE">German (de-DE)</option>
+                  <option value="nl-NL">Dutch (nl-NL)</option>
+                  <option value="nb-NO">Norwegian (nb-NO)</option>
                 </select>
                 <button
                   type="button"
@@ -747,7 +750,7 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
             borderTop: '1px solid var(--border)',
           }}
         >
-          <span style={{ fontSize: 13, fontWeight: 700 }}>🗣️ Hub Computer Voice</span>
+          <span style={{ fontSize: 13, fontWeight: 700 }}>🗣️ Hub Computer Voice (Standard Mode Only)</span>
 
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
             <select
