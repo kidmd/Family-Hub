@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reinsvold Family Hub — Feature Guide</title>
+  <style>
+    @page { margin: 0.45in; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      color: #182033;
+      background: #f4f6fb;
+      margin: 0;
+      padding: 20px;
+      line-height: 1.4;
+    }
+    .sheet {
+      max-width: 820px;
+      margin: 0 auto;
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 28px 32px;
+      box-shadow: 0 12px 36px rgba(15, 23, 42, 0.12);
+      border-top: 8px solid #1e3a8a;
+    }
+    header {
+      text-align: center;
+      border-bottom: 2px solid #e2e8f0;
+      padding-bottom: 14px;
+      margin-bottom: 18px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 28px;
+      color: #1e293b;
+      letter-spacing: -0.02em;
+    }
+    header p {
+      margin: 6px 0 0;
+      font-size: 14px;
+      color: #475569;
+    }
+    .badge {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 3px 12px;
+      border-radius: 999px;
+      background: #fef3c7;
+      color: #92400e;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1px solid #f59e0b;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .card {
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 13px 15px;
+      background: #f8fafc;
+      break-inside: avoid;
+    }
+    .card h2 {
+      margin: 0 0 6px;
+      font-size: 15px;
+      color: #1e3a8a;
+    }
+    .card ul {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 12.5px;
+      color: #334155;
+    }
+    .card li { margin-bottom: 3px; }
+    .try-box {
+      margin-top: 16px;
+      background: #eff6ff;
+      border: 1.5px solid #93c5fd;
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-size: 12.5px;
+    }
+    .try-box h3 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      color: #1d4ed8;
+    }
+    .try-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 16px;
+    }
+    footer {
+      margin-top: 14px;
+      text-align: center;
+      font-size: 11.5px;
+      color: #64748b;
+    }
+    .print-btn {
+      display: block;
+      margin: 0 auto 14px;
+      padding: 8px 18px;
+      font-size: 14px;
+      font-weight: 600;
+      background: #1e3a8a;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .sheet { box-shadow: none; padding: 0; border-top-width: 6px; border-radius: 0; }
+      .print-btn { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <button class="print-btn" onclick="window.print()">🖨️ Print Feature Sheet</button>
+  <div class="sheet">
+    <header>
+      <h1>✨ Reinsvold Family Hub ✨</h1>
+      <p>Your Custom Touchscreen Command Center, Smart Photo Frame &amp; Hands-Free Voice Assistant</p>
+      <span class="badge">🎄 Custom Built · Merry Christmas 2026!</span>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <h2>🎙️ “Hey Penny” Voice Assistant</h2>
+        <ul>
+          <li><strong>Custom Local Wake Word:</strong> Runs 100% locally on your hub — just say <strong>“Hey Penny”</strong> from across the room.</li>
+          <li><strong>Natural Real-Time Voice:</strong> Powered by Gemini Live &amp; Live Duplex with instant speech-to-speech replies.</li>
+          <li><strong>Compact Floating Bar:</strong> Hands-free replies float cleanly at the bottom so you can still see the screen.</li>
+          <li><strong>Full Hub Control:</strong> Switch tabs, control photos, start timers, check any calendar date, add groceries, or ask anything.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2>🖼️ Smart Photo Frame &amp; Gazette</h2>
+        <ul>
+          <li><strong>On This Day &amp; Rolling 7 Days:</strong> Rotates memories from past years with <em>“On This Day”</em> and <em>“This Week in &lt;Year&gt;”</em> labels.</li>
+          <li><strong>Portrait Pairing:</strong> Pairs two vertical shots side-by-side cleanly with zero cropped heads; soft-blur backdrops for solo portraits.</li>
+          <li><strong>Touch &amp; Voice Controls:</strong> Swipe, tap for controls (Pause, Hide Left/Right, Shuffle, Interval), or play short videos muted by default.</li>
+          <li><strong>Easy Sharing:</strong> Scan the <strong>QR Upload</strong> code on home Wi-Fi or email photos directly to the frame (with ❤️ Send Thanks).</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2>📅 Calendar, Meals &amp; Shopping</h2>
+        <ul>
+          <li><strong>Unified Family Calendar:</strong> Syncs Google Calendars with smart filtering (home Iowa Wild games only!).</li>
+          <li><strong>On-Demand Date Lookup:</strong> Penny checks today + 14 days automatically, and can look up any past or future date on request.</li>
+          <li><strong>Meal Plan &amp; Quick Add:</strong> Weekly dinners plus a 2-tap <strong>🛒 Quick Add</strong> button on both the home bar and photo frame.</li>
+          <li><strong>Morning Brief:</strong> Pops up automatically on first wake each morning with today's weather, schedule, dinner, and countdowns.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2>🏒 Sports, Music &amp; Everyday Extras</h2>
+        <ul>
+          <li><strong>Live Sports Scores:</strong> Tracks Iowa Wild, Bills, Chiefs, Rams, Sabres, Kings, Ducks, Huskers, Notre Dame &amp; the <strong>Reinsvold Hockey League</strong> (live + last 5 games!).</li>
+          <li><strong>Sonos Control:</strong> See what's playing in each room right on the photo frame, plus <strong>Group All</strong> &amp; <strong>Ungroup All</strong> controls.</li>
+          <li><strong>Weather &amp; Timers:</strong> Live corner weather, rain/storm alerts, radar modal, and floating kitchen timer pills on the photo frame.</li>
+          <li><strong>Puzzles, Disney &amp; Sleep Mode:</strong> Daily Connections &amp; Crossword, Disney trip countdown/planner, and dim overnight clock (wakes on tap or “Hey Penny”).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="try-box">
+      <h3>💬 Things to Try Saying:</h3>
+      <div class="try-grid">
+        <div>• “Hey Penny, what's on the calendar today?”</div>
+        <div>• “Hey Penny, add milk and eggs to Hy-Vee.”</div>
+        <div>• “Hey Penny, start a 10-minute pizza timer.”</div>
+        <div>• “Hey Penny, show the photo frame.”</div>
+        <div>• “Hey Penny, next photo” / “pause photos.”</div>
+        <div>• “Hey Penny, what was the last RHL score?”</div>
+        <div>• “Hey Penny, what's on the calendar Jan 25?”</div>
+        <div>• “Hey Penny, open the weather radar.”</div>
+      </div>
+    </div>
+
+    <footer>
+      Local Dashboard: <strong>http://localhost:3000</strong> · Press <strong>Alt + F4</strong> to exit Kiosk Mode · Tap <strong>Ask Penny</strong> anytime for typed or manual voice chat.
+    </footer>
+  </div>
+</body>
+</html>
