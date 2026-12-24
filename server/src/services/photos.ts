@@ -369,6 +369,7 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
         if (activeMs - dir.ms > sevenDaysMs || dir.ms > activeMs + 86400000) continue;
         if (dir.name === dateKey) continue; // today's photos are already added above
         const dirPath = path.join(PHOTO_CACHE_ROOT, dir.name);
+        const dirMonthDay = new Date(dir.ms).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
         try {
           const files = fs.readdirSync(dirPath, { withFileTypes: true });
           for (const f of files) {
@@ -377,11 +378,16 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
             const cid = `cache:${dir.name}:${Buffer.from(f.name).toString('base64url')}`;
             if (!seen.has(cid)) {
               seen.add(cid);
+              // Try to extract a 4-digit year from the filename or parent history if available
+              const histMatch = Object.values(history)
+                .flat()
+                .find((hp) => hp?.name === f.name);
+              const yearStr = histMatch?.year ? `, ${histMatch.year}` : '';
               merged.push({
                 id: cid,
                 name: f.name,
-                year: null,
-                label: `Cached · ${dir.name}`,
+                year: histMatch?.year ?? null,
+                label: `This Week · ${dirMonthDay}${yearStr}`,
               });
             }
           }
