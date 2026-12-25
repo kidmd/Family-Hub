@@ -15,6 +15,7 @@ import { sonosRouter } from './routes/sonos.js';
 import { getGoogleStatus, syncGoogleEvents } from './services/googleCalendar.js';
 import { getLocalIpAddresses } from './services/network.js';
 import { runOnThisDayScan } from './services/photos.js';
+import { pollEmailFrameOnce, startEmailFramePoller } from './services/emailFrame.js';
 import { ensurePuzzlesForDate, formatDateKey, getTodayKey, prewarmMonthPuzzles } from './services/dailyPuzzles.js';
 import { expireStaleLiveBubbleHockeyGames } from './services/sports.js';
 
@@ -60,6 +61,8 @@ server.listen(PORT, '0.0.0.0', () => {
   // Pre-warm "On This Day" NAS photo cache and today's puzzles in the background on startup
   expireStaleLiveBubbleHockeyGames();
   runOnThisDayScan(false).catch(() => {});
+  pollEmailFrameOnce().catch(() => {});
+  startEmailFramePoller();
   ensurePuzzlesForDate(getTodayKey()).catch((err) => console.error('Startup puzzle prep error:', err));
 });
 
