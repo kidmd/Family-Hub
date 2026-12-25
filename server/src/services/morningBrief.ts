@@ -15,9 +15,26 @@ export interface MorningBriefResult {
   };
 }
 
-function getTodayIso(): string {
-  const d = new Date();
+function formatLocalIso(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function getTodayIso(): string {
+  return formatLocalIso(new Date());
+}
+
+function getYesterdayIso(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return formatLocalIso(d);
+}
+
+function toLocalIsoDate(dateInput?: string): string | null {
+  if (!dateInput) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateInput)) return dateInput;
+  const parsed = new Date(dateInput);
+  if (isNaN(parsed.getTime())) return null;
+  return formatLocalIso(parsed);
 }
 
 function daysBetween(fromIso: string, toIso: string): number {
@@ -28,6 +45,7 @@ function daysBetween(fromIso: string, toIso: string): number {
 
 export async function generateMorningBrief(): Promise<MorningBriefResult> {
   const today = getTodayIso();
+  const yesterday = getYesterdayIso();
   const now = new Date();
   const dateReadable = now.toLocaleDateString('en-US', {
     weekday: 'long',
@@ -66,18 +84,28 @@ export async function generateMorningBrief(): Promise<MorningBriefResult> {
   // 3. Sporting Events (live, recent finals, or playing today)
   const sportsHighlights: string[] = [];
   for (const team of sportsRes) {
-    if (team.id === 'bubble_hockey') continue;
+    if (team.id === 'bubble_hockey' || team.id === 'reinsvold-hockey-league') continue;
     if (team.statusType === 'live' && team.liveLine) {
       sportsHighlights.push(`${team.shortName} is live right now: ${team.liveLine}`);
       continue;
     }
-    if (team.nextGameDate === today && team.nextGame) {
-      sportsHighlights.push(`${team.shortName} plays today: ${team.nextGame}`);
+    const isPlayingToday = toLocalIsoDate(team.nextGameDate) === today;
+    if (isPlayingToday && team.nextGame) {
+      sportsHighlights.push(
+        `${team.shortName} plays today: ${team.nextGame}${team.nextDetail ? ` (${team.nextDetail})` : ''}`
+      );
     }
     if (team.lastScore) {
-      // Include recent score if within last day or notable
+      // Include recent score if played today or yesterday, or if the team plays today
+      const lastLocal = toLocalIsoDate(team.lastGameDate);
       const detail = (team.lastDetail || '').toLowerCase();
-      if (detail.includes('yesterday') || detail.includes('today') || team.nextGameDate === today) {
+      if (
+        lastLocal === today ||
+        lastLocal === yesterday ||
+        detail.includes('yesterday') ||
+        detail.includes('today') ||
+        isPlayingToday
+      ) {
         sportsHighlights.push(`${team.shortName} recent result: ${team.lastScore}`);
       }
     }

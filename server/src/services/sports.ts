@@ -13,6 +13,7 @@ export interface SportsTeamStatus {
   liveLine?: string;
   lastScore?: string;
   lastDetail?: string;
+  lastGameDate?: string;
   nextGame?: string;
   nextDetail?: string;
   nextGameDate?: string;
@@ -214,6 +215,7 @@ async function fetchIowaWild(): Promise<SportsTeamStatus | null> {
       liveLine,
       lastScore,
       lastDetail,
+      lastGameDate: lastRecent?.g.GameDateISO8601 || lastRecent?.g.date_played,
       nextGame,
       nextDetail,
       nextGameDate: nextUpcoming?.g.GameDateISO8601 || nextUpcoming?.g.date_played,
@@ -337,6 +339,7 @@ async function fetchEspnTeam(cfg: EspnTeamConfig): Promise<SportsTeamStatus | nu
       liveLine,
       lastScore,
       lastDetail,
+      lastGameDate: lastRecentEv?.ev.date,
       nextGame,
       nextDetail,
       nextGameDate: nextUpcomingEv?.ev.date,
