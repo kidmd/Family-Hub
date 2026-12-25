@@ -153,7 +153,8 @@ coreRouter.get('/photos/qr', async (req, res) => {
 
     const uploadUrl = `${baseUrl}/?upload=1`;
     const qrDataUrl = await QRCode.toDataURL(uploadUrl, { width: 260, margin: 2 });
-    res.json({ url: uploadUrl, qrDataUrl });
+    const email = getSetting('email_frame_user', '').trim() || undefined;
+    res.json({ url: uploadUrl, qrDataUrl, email });
   } catch {
     res.status(500).json({ error: 'Failed to generate QR code' });
   }

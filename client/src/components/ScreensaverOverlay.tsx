@@ -146,7 +146,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
   const [playOrder, setPlayOrder] = useState<'shuffle' | 'chronological'>('shuffle');
   const [customIntervalSec, setCustomIntervalSec] = useState<number>(intervalSeconds || 15);
   const [filterQuality, setFilterQuality] = useState(true);
-  const [qrModal, setQrModal] = useState<{ url: string; qrDataUrl: string } | null>(null);
+  const [qrModal, setQrModal] = useState<{ url: string; qrDataUrl: string; email?: string } | null>(null);
   const [thanksSentId, setThanksSentId] = useState<string | null>(null);
   const [sonosNowPlaying, setSonosNowPlaying] = useState<
     { title: string; artist?: string; room?: string }[]
@@ -1582,8 +1582,15 @@ export const ScreensaverOverlay: React.FC<Props> = ({
             <div style={{ fontSize: 20, fontWeight: 700, color: '#ffe8a3', marginBottom: 8 }}>
               📱 Scan to Upload Photos
             </div>
-            <p style={{ fontSize: 13, opacity: 0.85, marginBottom: 16 }}>
-              Connect to home Wi-Fi and scan to add photos straight to the frame.
+            <p style={{ fontSize: 13, opacity: 0.85, marginBottom: 16, lineHeight: 1.45 }}>
+              {qrModal.email ? (
+                <>
+                  Scan the QR code on home Wi-Fi, or email photos straight to{' '}
+                  <strong style={{ color: '#ffe8a3' }}>{qrModal.email}</strong>.
+                </>
+              ) : (
+                'Connect to home Wi-Fi and scan to add photos straight to the frame.'
+              )}
             </p>
             <img
               src={qrModal.qrDataUrl}
