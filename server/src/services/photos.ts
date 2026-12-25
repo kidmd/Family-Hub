@@ -385,17 +385,27 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
       p.id.startsWith('vid:') || /\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(p.name || '');
 
     // Today first, then previous days newest -> oldest (skipping videos from recent/rolling days)
-    const addBatch = (batch: OnThisDayPhoto[], skipVideos = false) => {
+    const addBatch = (batch: OnThisDayPhoto[], skipVideos = false, dayLabel?: string) => {
       for (const p of batch) {
         if (!p?.id || seen.has(p.id)) continue;
         if (skipVideos && isVideoEntry(p)) continue;
         seen.add(p.id);
         const h = crypto.createHash('sha1').update(p.id).digest('hex');
         seenHashes.add(h);
+        const normalizedLabel =
+          dayLabel && p.year && /^On This Day in \d{4}$/i.test(p.label || '')
+            ? `This Week in ${p.year} · ${dayLabel}`
+            : p.label;
+        const normalizedPhoto: OnThisDayPhoto =
+          normalizedLabel !== p.label ? { ...p, label: normalizedLabel } : p;
         if (!metaByHash.has(h)) {
-          metaByHash.set(h, { name: p.name, year: p.year ?? null, label: p.label });
+          metaByHash.set(h, {
+            name: normalizedPhoto.name,
+            year: normalizedPhoto.year ?? null,
+            label: normalizedPhoto.label,
+          });
         }
-        merged.push(p);
+        merged.push(normalizedPhoto);
       }
     };
     addBatch(todayPhotos, true);
@@ -406,10 +416,13 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
     const keys = Object.keys(history)
       .map((k) => ({ k, ms: parseDateKeyMs(k) ?? -1 }))
       .filter(({ ms }) => ms >= 0 && activeMs - ms <= maxAgeMs && ms <= activeMs + 86400000)
-      .sort((a, b) => b.ms - a.ms)
-      .map(({ k }) => k);
-    for (const k of keys) {
-      if (Array.isArray(history[k])) addBatch(history[k], true);
+      .sort((a, b) => b.ms - a.ms);
+    for (const { k, ms } of keys) {
+      if (Array.isArray(history[k])) {
+        const dayLabel =
+          k === dateKey ? undefined : new Date(ms).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+        addBatch(history[k], true, dayLabel);
+      }
     }
     // Also read directly from existing data/photo-cache/<dateKey>/ folders from the last 7 days
     if (fs.existsSync(PHOTO_CACHE_ROOT)) {
@@ -434,18 +447,21 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
             if (!ALLOWED_EXTENSIONS.has(ext) || /\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(ext)) continue;
             const fileHash = f.name.replace(/\.[^.]+$/, '');
             if (seenHashes.has(fileHash)) continue;
+            const meta = dirMeta[fileHash] || metaByHash.get(fileHash);
+            // Skip orphaned cache files with no saved year metadata so the frame never shows "This Week · <Date>" without a year
+            if (!meta?.year) continue;
             const cid = `cache:${dir.name}:${Buffer.from(f.name).toString('base64url')}`;
             if (!seen.has(cid)) {
               seen.add(cid);
-              const meta = dirMeta[fileHash] || metaByHash.get(fileHash);
-              const yearVal = meta?.year ?? null;
+              const label =
+                meta.label && !/^On This Day in \d{4}$/i.test(meta.label)
+                  ? meta.label
+                  : `This Week in ${meta.year} · ${dirMonthDay}`;
               merged.push({
                 id: cid,
-                name: meta?.name || f.name,
-                year: yearVal,
-                label:
-                  meta?.label ||
-                  (yearVal ? `This Week in ${yearVal} · ${dirMonthDay}` : `This Week · ${dirMonthDay}`),
+                name: meta.name || f.name,
+                year: meta.year,
+                label,
               });
             }
           }
