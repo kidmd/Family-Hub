@@ -312,18 +312,59 @@ function parseCacheSetting(key: string, folder: string, dateKey: string) {
   return null;
 }
 
+function writeCacheMeta(dateKey: string, photos: OnThisDayPhoto[]): void {
+  try {
+    const dayDir = path.join(PHOTO_CACHE_ROOT, dateKey);
+    fs.mkdirSync(dayDir, { recursive: true });
+    const metaPath = path.join(dayDir, 'meta.json');
+    let existing: Record<string, { name: string; year: number | null; label: string }> = {};
+    if (fs.existsSync(metaPath)) {
+      try {
+        existing = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      } catch {
+        existing = {};
+      }
+    }
+    for (const p of photos) {
+      if (!p?.id) continue;
+      const hashKey = crypto.createHash('sha1').update(p.id).digest('hex');
+      existing[hashKey] = {
+        name: p.name,
+        year: p.year ?? null,
+        label: p.label,
+      };
+    }
+    fs.writeFileSync(metaPath, JSON.stringify(existing, null, 2));
+  } catch {
+    // non-fatal metadata write
+  }
+}
+
+function readCacheMeta(dateKey: string): Record<string, { name: string; year: number | null; label: string }> {
+  try {
+    const metaPath = path.join(PHOTO_CACHE_ROOT, dateKey, 'meta.json');
+    if (!fs.existsSync(metaPath)) return {};
+    return JSON.parse(fs.readFileSync(metaPath, 'utf8')) || {};
+  } catch {
+    return {};
+  }
+}
+
 function saveRollingHistoryEntry(dateKey: string, photos: OnThisDayPhoto[]): void {
   try {
     const raw = getSetting('on_this_day_history', '');
     const history: Record<string, OnThisDayPhoto[]> = raw ? JSON.parse(raw) : {};
     history[dateKey] = photos;
-    const cutoff = new Date(`${dateKey}T12:00:00`);
-    cutoff.setDate(cutoff.getDate() - 6); // keep today + prior 6 days = 7 days total
-    const cutoffKey = getDateKeyFor(cutoff).dateKey;
+    const activeMs = parseDateKeyMs(dateKey) ?? Date.now();
+    const maxAgeMs = 6 * 24 * 60 * 60 * 1000; // keep today + prior 6 days = 7 days total
     for (const k of Object.keys(history)) {
-      if (k < cutoffKey) delete history[k];
+      const kMs = parseDateKeyMs(k);
+      if (kMs === null || activeMs - kMs > maxAgeMs) {
+        delete history[k];
+      }
     }
     setSetting('on_this_day_history', JSON.stringify(history));
+    writeCacheMeta(dateKey, photos);
   } catch {
     // ignore corrupt history
   }
@@ -333,12 +374,12 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
   try {
     const raw = getSetting('on_this_day_history', '');
     const history: Record<string, OnThisDayPhoto[]> = raw ? JSON.parse(raw) : {};
-    const cutoff = new Date(`${dateKey}T12:00:00`);
-    cutoff.setDate(cutoff.getDate() - 6);
-    const cutoffKey = getDateKeyFor(cutoff).dateKey;
+    const activeMs = parseDateKeyMs(dateKey) ?? Date.now();
+    const maxAgeMs = 6 * 24 * 60 * 60 * 1000;
 
     const seen = new Set<string>();
     const seenHashes = new Set<string>();
+    const metaByHash = new Map<string, { name: string; year: number | null; label: string }>();
     const merged: OnThisDayPhoto[] = [];
     const isVideoEntry = (p: OnThisDayPhoto) =>
       p.id.startsWith('vid:') || /\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(p.name || '');
@@ -349,7 +390,11 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
         if (!p?.id || seen.has(p.id)) continue;
         if (skipVideos && isVideoEntry(p)) continue;
         seen.add(p.id);
-        seenHashes.add(crypto.createHash('sha1').update(p.id).digest('hex'));
+        const h = crypto.createHash('sha1').update(p.id).digest('hex');
+        seenHashes.add(h);
+        if (!metaByHash.has(h)) {
+          metaByHash.set(h, { name: p.name, year: p.year ?? null, label: p.label });
+        }
         merged.push(p);
       }
     };
@@ -359,8 +404,10 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
       seenHashes.add(crypto.createHash('sha1').update(sp.id).digest('hex'));
     }
     const keys = Object.keys(history)
-      .filter((k) => k >= cutoffKey && k <= dateKey)
-      .sort((a, b) => b.localeCompare(a));
+      .map((k) => ({ k, ms: parseDateKeyMs(k) ?? -1 }))
+      .filter(({ ms }) => ms >= 0 && activeMs - ms <= maxAgeMs && ms <= activeMs + 86400000)
+      .sort((a, b) => b.ms - a.ms)
+      .map(({ k }) => k);
     for (const k of keys) {
       if (Array.isArray(history[k])) addBatch(history[k], true);
     }
@@ -372,13 +419,13 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
         .map((d) => ({ name: d.name, ms: parseDateKeyMs(d.name) ?? 0 }))
         .filter((d) => d.ms > 0)
         .sort((a, b) => b.ms - a.ms);
-      const activeMs = parseDateKeyMs(dateKey) ?? Date.now();
       const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
       for (const dir of matchingDirs) {
         if (activeMs - dir.ms > sevenDaysMs || dir.ms > activeMs + 86400000) continue;
         if (dir.name === dateKey) continue; // today's photos are already added above
         const dirPath = path.join(PHOTO_CACHE_ROOT, dir.name);
         const dirMonthDay = new Date(dir.ms).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+        const dirMeta = readCacheMeta(dir.name);
         try {
           const files = fs.readdirSync(dirPath, { withFileTypes: true });
           for (const f of files) {
@@ -390,16 +437,15 @@ function getRollingWeekPhotos(dateKey: string, todayPhotos: OnThisDayPhoto[]): O
             const cid = `cache:${dir.name}:${Buffer.from(f.name).toString('base64url')}`;
             if (!seen.has(cid)) {
               seen.add(cid);
-              // Try to extract a 4-digit year from the filename or parent history if available
-              const histMatch = Object.values(history)
-                .flat()
-                .find((hp) => hp?.name === f.name);
-              const yearVal = histMatch?.year ?? null;
+              const meta = dirMeta[fileHash] || metaByHash.get(fileHash);
+              const yearVal = meta?.year ?? null;
               merged.push({
                 id: cid,
-                name: f.name,
+                name: meta?.name || f.name,
                 year: yearVal,
-                label: yearVal ? `This Week in ${yearVal} · ${dirMonthDay}` : `This Week · ${dirMonthDay}`,
+                label:
+                  meta?.label ||
+                  (yearVal ? `This Week in ${yearVal} · ${dirMonthDay}` : `This Week · ${dirMonthDay}`),
               });
             }
           }
