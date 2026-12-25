@@ -760,12 +760,40 @@ export function getOnThisDaySnapshot(forceRefresh = false): OnThisDayResult {
     runOnThisDayScan(forceRefresh).catch((err) => console.error('On-this-day scan failed:', err));
   }
 
+  // Fall back to in-memory cache, rolling 7-day disk cache, or last saved on_this_day_cache
+  // so a server restart or temporarily offline NAS never drops the frame to only recent uploads.
+  let fallbackPhotos: OnThisDayPhoto[] = cachedOnThisDay?.photos || [];
+  let fallbackMode: OnThisDayResult['mode'] = cachedOnThisDay?.mode || 'archive';
+  if (fallbackPhotos.length === 0) {
+    if (rangePref === 'week') {
+      fallbackPhotos = getRollingWeekPhotos(dateKey, []);
+    }
+    if (fallbackPhotos.length === 0) {
+      const rawLast = getSetting('on_this_day_cache', '');
+      if (rawLast) {
+        try {
+          const parsed = JSON.parse(rawLast) as {
+            root?: string;
+            mode?: OnThisDayResult['mode'];
+            photos?: OnThisDayPhoto[];
+          };
+          if (parsed.root === rootKey && Array.isArray(parsed.photos) && parsed.photos.length > 0) {
+            fallbackPhotos = parsed.photos;
+            fallbackMode = parsed.mode || 'archive';
+          }
+        } catch {
+          // ignore corrupt fallback cache
+        }
+      }
+    }
+  }
+
   return {
     configured: true,
     accessible: true,
     scanning: true,
-    mode: cachedOnThisDay?.mode || 'archive',
-    photos: mergeSharedWithArchive(recentShared, cachedOnThisDay?.photos || []),
+    mode: fallbackMode,
+    photos: mergeSharedWithArchive(recentShared, fallbackPhotos),
   };
 }
 
