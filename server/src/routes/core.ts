@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { db, getAllSettings, setSetting } from '../db/database.js';
+import { db, getAllSettings, getSetting, setSetting } from '../db/database.js';
 import { geocodeCity, getWeather } from '../services/weather.js';
 import os from 'node:os';
 import QRCode from 'qrcode';
