@@ -57,12 +57,12 @@ cd /d C:\Users\Kiddi\Desktop\Family-Hub\pi-wakeword && .venv\Scripts\python.exe 
 
 **PowerShell (uses your normal Chrome profile with your saved mic & settings — closes any open Chrome first so `--kiosk` always works):**
 ```powershell
-Stop-Process -Name chrome -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; & "C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --force-device-scale-factor=1.5 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
+Stop-Process -Name chrome -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; & "C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
 ```
 
 **CMD / `Win + R`:**
 ```cmd
-"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --force-device-scale-factor=1.5 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
+"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
 ```
 
 *(Press `Alt + F4` to exit Chrome kiosk mode.)*

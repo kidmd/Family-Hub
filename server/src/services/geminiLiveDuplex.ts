@@ -301,10 +301,18 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
         if (msg?.type === 'audio' && msg.data && upstreamWs.readyState === WebSocket.OPEN) {
           if ((isGrandkidMode || (personalizationOn && !recognizedSpeaker)) && !voiceprintChecked) {
             const chunk = Buffer.from(String(msg.data), 'base64');
-            pcmChunksForVerify.push(chunk);
-            pcmBytesCollected += chunk.length;
-            // Once we have ~2.0 seconds of 16kHz 16-bit PCM (~64KB), verify against enrolled adult voiceprints
-            if (pcmBytesCollected >= 64000) {
+            // Only collect chunks containing actual speech (ignore silence while waiting for Penny's greeting)
+            let chunkPeak = 0;
+            for (let i = 0; i + 1 < chunk.length; i += 2) {
+              const a = Math.abs(chunk.readInt16LE(i)) / 32768;
+              if (a > chunkPeak) chunkPeak = a;
+            }
+            if (chunkPeak >= 0.04) {
+              pcmChunksForVerify.push(chunk);
+              pcmBytesCollected += chunk.length;
+            }
+            // Once we have ~1.5 seconds of actual voiced 16kHz 16-bit PCM (~48KB), verify speaker
+            if (pcmBytesCollected >= 48000) {
               voiceprintChecked = true;
               try {
                 const samples = pcm16LeToFloat32(Buffer.concat(pcmChunksForVerify));
