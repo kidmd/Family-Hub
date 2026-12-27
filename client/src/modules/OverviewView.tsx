@@ -600,7 +600,15 @@ export const OverviewView: React.FC<Props> = ({
                     }}
                     onClick={() => onNavigate('draw')}
                   >
-                    <img src={d.filename.startsWith('data:') ? d.filename : `/doodles/${d.filename}`} alt={d.title} style={{ width: '100%', display: 'block' }} />
+                    <img
+                      src={
+                        d.filename.startsWith('data:')
+                          ? d.filename
+                          : `/doodles/${d.filename}${d.version ? `?v=${d.version}` : ''}`
+                      }
+                      alt={d.title}
+                      style={{ width: '100%', display: 'block' }}
+                    />
                     <div style={{ padding: '6px 10px', fontSize: 12, fontWeight: 700, color: '#182036' }}>
                       🎨 {d.title} {d.author ? `— ${d.author}` : ''}
                     </div>

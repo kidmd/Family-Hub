@@ -141,6 +141,7 @@ export interface Doodle {
   filename: string;
   pinned: number;
   created_at: string;
+  version?: number;
 }
 
 export interface DisneyTrip {

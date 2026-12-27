@@ -309,7 +309,11 @@ export const DrawingPadView: React.FC<Props> = ({ doodles, onRefresh }) => {
               }}
             >
               <img
-                src={d.filename.startsWith('data:') ? d.filename : `/doodles/${d.filename}`}
+                src={
+                  d.filename.startsWith('data:')
+                    ? d.filename
+                    : `/doodles/${d.filename}${d.version ? `?v=${d.version}` : ''}`
+                }
                 alt={d.title}
                 onClick={() => loadDoodleForEdit(d)}
                 style={{ width: '100%', display: 'block', cursor: 'pointer' }}

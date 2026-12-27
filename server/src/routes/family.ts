@@ -536,8 +536,23 @@ familyRouter.delete('/bulletin/:id', (req, res) => {
 });
 
 // --- Doodles (Touchscreen Drawing Pad) ---
+function withDoodleVersion(row: { id: number; filename: string; [key: string]: unknown }) {
+  if (!row.filename || row.filename.startsWith('data:')) return row;
+  try {
+    const stat = fs.statSync(path.join(doodlesDir, row.filename));
+    return { ...row, version: Math.floor(stat.mtimeMs) };
+  } catch {
+    return row;
+  }
+}
+
 familyRouter.get('/doodles', (_req, res) => {
-  res.json(db.prepare('SELECT * FROM doodles ORDER BY pinned DESC, id DESC').all());
+  const rows = db.prepare('SELECT * FROM doodles ORDER BY pinned DESC, id DESC').all() as {
+    id: number;
+    filename: string;
+    [key: string]: unknown;
+  }[];
+  res.json(rows.map(withDoodleVersion));
 });
 
 familyRouter.post('/doodles', (req, res) => {
@@ -554,7 +569,13 @@ familyRouter.post('/doodles', (req, res) => {
     .prepare('INSERT INTO doodles (title, author, filename, pinned) VALUES (?, ?, ?, ?)')
     .run(title.trim() || 'Family Doodle', author.trim(), filename, pinned ? 1 : 0);
 
-  res.status(201).json(db.prepare('SELECT * FROM doodles WHERE id = ?').get(info.lastInsertRowid));
+  const created = db.prepare('SELECT * FROM doodles WHERE id = ?').get(info.lastInsertRowid) as {
+    id: number;
+    filename: string;
+    [key: string]: unknown;
+  };
+  broadcastHubEvent({ type: 'doodles_update' });
+  res.status(201).json(withDoodleVersion(created));
 });
 
 familyRouter.put('/doodles/:id', (req, res) => {
@@ -591,7 +612,13 @@ familyRouter.put('/doodles/:id', (req, res) => {
     author !== undefined ? String(author).trim() : null,
     id
   );
-  res.json(db.prepare('SELECT * FROM doodles WHERE id = ?').get(id));
+  const updated = db.prepare('SELECT * FROM doodles WHERE id = ?').get(id) as {
+    id: number;
+    filename: string;
+    [key: string]: unknown;
+  };
+  broadcastHubEvent({ type: 'doodles_update' });
+  res.json(withDoodleVersion(updated));
 });
 
 familyRouter.delete('/doodles/:id', (req, res) => {
@@ -609,6 +636,7 @@ familyRouter.delete('/doodles/:id', (req, res) => {
     }
   }
   db.prepare('DELETE FROM doodles WHERE id = ?').run(id);
+  broadcastHubEvent({ type: 'doodles_update' });
   res.json({ ok: true, archived: true });
 });
 
