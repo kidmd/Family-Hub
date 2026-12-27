@@ -55,17 +55,17 @@ cd /d C:\Users\Kiddi\Desktop\Family-Hub\pi-wakeword && .venv\Scripts\python.exe 
 
 > **Important:** Open a **new PowerShell window or tab** (`+`) before running the Chrome command — the first PowerShell window must stay open running `wakeword_service.py` (pressing `Ctrl + C` there stops Hey Penny). You can also press **`Win + R`** and paste the CMD version directly.
 
-**PowerShell:**
+**PowerShell (uses your normal Chrome profile with your saved mic & settings — closes any open Chrome first so `--kiosk` always works):**
 ```powershell
-& "C:\Program Files\Google\Chrome\Application\chrome.exe" --user-data-dir="C:\Users\Kiddi\Desktop\Family-Hub\data\chrome-kiosk" --kiosk --no-first-run --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --force-device-scale-factor=1.5 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
+Stop-Process -Name chrome -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; & "C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --force-device-scale-factor=1.5 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
 ```
 
 **CMD / `Win + R`:**
 ```cmd
-"C:\Program Files\Google\Chrome\Application\chrome.exe" --user-data-dir="C:\Users\Kiddi\Desktop\Family-Hub\data\chrome-kiosk" --kiosk --no-first-run --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --force-device-scale-factor=1.5 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
+"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --force-device-scale-factor=1.5 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
 ```
 
-*(Uses a separate profile folder so `--kiosk` always works even if another Chrome window is already open. Press `Alt + F4` to exit Chrome kiosk mode.)*
+*(Press `Alt + F4` to exit Chrome kiosk mode.)*
 
 ---
 

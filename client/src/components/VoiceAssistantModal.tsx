@@ -181,32 +181,13 @@ export const VoiceAssistantModal: React.FC<Props> = ({
           setLiveDuplexActive(true);
           cancelHubSpeech();
           onListeningChange?.(true);
-          let preferredMicId = '';
-          try {
-            preferredMicId = localStorage.getItem('hub_mic_device_id') || '';
-            if (!preferredMicId && navigator.mediaDevices?.enumerateDevices) {
-              const devs = await navigator.mediaDevices.enumerateDevices();
-              const anker = devs.find(
-                (d) => d.kind === 'audioinput' && /anker|powerconf/i.test(d.label || '')
-              );
-              if (anker?.deviceId) preferredMicId = anker.deviceId;
-            }
-          } catch {
-            // fallback to default mic
-          }
           stream = await navigator.mediaDevices.getUserMedia({
-            audio: preferredMicId
-              ? {
-                  deviceId: { ideal: preferredMicId },
-                  echoCancellation: true,
-                  noiseSuppression: true,
-                  autoGainControl: true,
-                }
-              : {
-                  echoCancellation: true,
-                  noiseSuppression: true,
-                  autoGainControl: true,
-                },
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+              sampleRate: 16000,
+            },
           });
           audioCtx = new AudioContext({ sampleRate: 16000 });
           if (audioCtx.state === 'suspended') await audioCtx.resume();
@@ -214,8 +195,6 @@ export const VoiceAssistantModal: React.FC<Props> = ({
           if (playCtx.state === 'suspended') await playCtx.resume();
           const src = audioCtx.createMediaStreamSource(stream);
           processor = audioCtx.createScriptProcessor(2048, 1, 1);
-          const silentGain = audioCtx.createGain();
-          silentGain.gain.value = 0;
           processor.onaudioprocess = (e) => {
             if (!ws || ws.readyState !== WebSocket.OPEN) return;
             const input = e.inputBuffer.getChannelData(0);
@@ -230,8 +209,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
             ws.send(JSON.stringify({ type: 'audio', data: btoa(bin) }));
           };
           src.connect(processor);
-          processor.connect(silentGain);
-          silentGain.connect(audioCtx.destination);
+          processor.connect(audioCtx.destination);
         } else if (msg.type === 'interrupted') {
           while (activeSources.length > 0) {
             const s = activeSources.pop();
