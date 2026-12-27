@@ -417,6 +417,8 @@ function seedDefaults() {
     assistant_name: '',
     disney_sheet_url: '',
     theme_mode: 'storybook',
+    grandkid_pin: '1234',
+    grandkid_autolock_minutes: '0',
   };
 
   for (const [k, v] of Object.entries(defaults)) {

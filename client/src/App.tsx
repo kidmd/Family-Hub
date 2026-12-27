@@ -7,6 +7,7 @@ import {
   Castle,
   Home,
   Image,
+  Lock,
   Mic,
   Moon,
   Music,
@@ -18,6 +19,7 @@ import {
   Sparkles,
   Sun,
   Timer,
+  Unlock,
   UtensilsCrossed,
 } from 'lucide-react';
 import { api } from './api';
@@ -60,6 +62,7 @@ import { MorningBriefModal } from './components/MorningBriefModal';
 import { CurrentWeatherModal } from './components/CurrentWeatherModal';
 import { PhotoUploadModal } from './components/PhotoUploadModal';
 import { TouchKeyboard } from './components/TouchKeyboard';
+import { PinModal } from './components/PinModal';
 import { getSavedVoiceName, setSavedVoiceName, speakWithHubVoice } from './utils/speechVoice';
 import { formatRemaining, getTimerRemainingSeconds, TimersModal } from './components/TimersModal';
 
@@ -165,6 +168,43 @@ export const App: React.FC = () => {
   );
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddText, setQuickAddText] = useState('');
+  const [grandkidMode, setGrandkidMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('hub_grandkid_mode') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const grandkidModeRef = useRef(grandkidMode);
+  useEffect(() => {
+    grandkidModeRef.current = grandkidMode;
+  }, [grandkidMode]);
+
+  const enableGrandkidMode = useCallback(() => {
+    setGrandkidMode(true);
+    try {
+      localStorage.setItem('hub_grandkid_mode', 'true');
+    } catch {
+      // ignore
+    }
+    setQuickAddOpen(false);
+    setPhotoUploadOpen(false);
+    setTab((prev) =>
+      ['shopping', 'todos', 'meals', 'sonos', 'settings'].includes(prev) ? 'overview' : prev
+    );
+  }, []);
+
+  const unlockGrandkidMode = useCallback(() => {
+    setGrandkidMode(false);
+    setPinModalOpen(false);
+    lastActivity.current = Date.now();
+    try {
+      localStorage.setItem('hub_grandkid_mode', 'false');
+    } catch {
+      // ignore
+    }
+  }, []);
   const [magicImportSignal, setMagicImportSignal] = useState(0);
   const [liveToast, setLiveToast] = useState('');
   const liveToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -331,6 +371,7 @@ export const App: React.FC = () => {
                 setOverlayMode('sleep');
                 setVoiceOpen(false);
               } else if (['next_photo', 'prev_photo', 'pause_photos', 'resume_photos', 'hide_photo'].includes(target)) {
+                if (target === 'hide_photo' && grandkidModeRef.current) return;
                 setOverlayMode('photos');
                 setPhotoCommand({ action: target, nonce: Date.now() });
               } else if (target === 'calendar_day' || target === 'calendar_week' || target === 'calendar_month') {
@@ -349,6 +390,12 @@ export const App: React.FC = () => {
                   target
                 )
               ) {
+                if (
+                  grandkidModeRef.current &&
+                  ['todos', 'meals', 'shopping', 'sonos', 'settings'].includes(target)
+                ) {
+                  return;
+                }
                 setOverlayMode('none');
                 setTab(target as NavTab);
               }
@@ -428,6 +475,16 @@ export const App: React.FC = () => {
         return;
       }
 
+      // Check idle auto-lock for Grandkid Mode (per-device)
+      const autoLockMin = Number(settings.grandkid_autolock_minutes || '0');
+      if (
+        !grandkidModeRef.current &&
+        autoLockMin > 0 &&
+        Date.now() - lastActivity.current > autoLockMin * 60 * 1000
+      ) {
+        enableGrandkidMode();
+      }
+
       // Check idle screensaver timeout
       const idleMin = Number(settings.screensaver_idle_minutes || '0');
       const idleStyle = settings.screensaver_style === 'photos' ? 'photos' : 'newspaper';
@@ -447,6 +504,8 @@ export const App: React.FC = () => {
     settings.sleep_end,
     settings.screensaver_idle_minutes,
     settings.screensaver_style,
+    settings.grandkid_autolock_minutes,
+    enableGrandkidMode,
     isMobile,
   ]);
 
@@ -510,7 +569,10 @@ export const App: React.FC = () => {
     { id: 'todos', label: 'To-Do', icon: <CheckSquare size={20} /> },
   ];
 
-  const visibleNavItems = isMobile ? mobileNavItems : desktopNavItems;
+  const hiddenInGrandkid = new Set<NavTab>(['shopping', 'todos', 'meals', 'sonos', 'settings']);
+  const visibleNavItems = (isMobile ? mobileNavItems : desktopNavItems).filter(
+    (item) => !grandkidMode || !hiddenInGrandkid.has(item.id)
+  );
 
   return (
     <div className="app-shell">
@@ -533,35 +595,37 @@ export const App: React.FC = () => {
             </button>
           ))}
           {isMobile ? (
-            <>
-              <button
-                className="nav-btn"
-                onClick={() => {
-                  setTab('calendar');
-                  setMagicImportSignal((n) => n + 1);
-                }}
-                title="Magic Import to Calendar"
-              >
-                <Sparkles size={20} />
-                <span>Import</span>
-              </button>
-              <button
-                className={`nav-btn ${quickAddOpen ? 'active' : ''}`}
-                onClick={() => setQuickAddOpen((o) => !o)}
-                title="Quick Add to Shopping List"
-              >
-                <span>🛒</span>
-                <span>Quick Add</span>
-              </button>
-              <button
-                className={`nav-btn ${photoUploadOpen ? 'active' : ''}`}
-                onClick={() => setPhotoUploadOpen(true)}
-                title="Send Photos to Family Hub"
-              >
-                <Camera size={20} />
-                <span>Photos</span>
-              </button>
-            </>
+            !grandkidMode && (
+              <>
+                <button
+                  className="nav-btn"
+                  onClick={() => {
+                    setTab('calendar');
+                    setMagicImportSignal((n) => n + 1);
+                  }}
+                  title="Magic Import to Calendar"
+                >
+                  <Sparkles size={20} />
+                  <span>Import</span>
+                </button>
+                <button
+                  className={`nav-btn ${quickAddOpen ? 'active' : ''}`}
+                  onClick={() => setQuickAddOpen((o) => !o)}
+                  title="Quick Add to Shopping List"
+                >
+                  <span>🛒</span>
+                  <span>Quick Add</span>
+                </button>
+                <button
+                  className={`nav-btn ${photoUploadOpen ? 'active' : ''}`}
+                  onClick={() => setPhotoUploadOpen(true)}
+                  title="Send Photos to Family Hub"
+                >
+                  <Camera size={20} />
+                  <span>Photos</span>
+                </button>
+              </>
+            )
           ) : (
             <>
               <button
@@ -584,15 +648,17 @@ export const App: React.FC = () => {
                 <Image size={22} />
                 <span>Photos</span>
               </button>
-              <button
-                className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}
-                onClick={() => setTab('settings')}
-                style={{ marginLeft: 'auto' }}
-                title="Settings"
-              >
-                <SettingsIcon size={22} />
-                <span>Settings</span>
-              </button>
+              {!grandkidMode && (
+                <button
+                  className={`nav-btn ${tab === 'settings' ? 'active' : ''}`}
+                  onClick={() => setTab('settings')}
+                  style={{ marginLeft: 'auto' }}
+                  title="Settings"
+                >
+                  <SettingsIcon size={22} />
+                  <span>Settings</span>
+                </button>
+              )}
             </>
           )}
         </nav>
@@ -683,6 +749,25 @@ export const App: React.FC = () => {
               <Moon size={18} />
             </button>
 
+            <button
+              className="icon-btn"
+              onClick={() => (grandkidMode ? setPinModalOpen(true) : enableGrandkidMode())}
+              title={grandkidMode ? 'Grandkid Mode is ON — tap to unlock with Parent PIN' : 'Lock into Grandkid Mode'}
+              style={
+                grandkidMode
+                  ? {
+                      background: 'linear-gradient(135deg, #f3be52 0%, #f7cf78 100%)',
+                      color: '#252b4a',
+                      borderColor: '#eab340',
+                      fontWeight: 700,
+                    }
+                  : { padding: '0 12px' }
+              }
+            >
+              {grandkidMode ? <Lock size={17} /> : <Unlock size={17} />}
+              {grandkidMode && <span>Grandkids</span>}
+            </button>
+
             <div className="clock-pill">
               <div className="clock-time">
                 {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
@@ -743,6 +828,7 @@ export const App: React.FC = () => {
             weather={weather}
             sports={sports}
             isMobile={isMobile}
+            grandkidMode={grandkidMode}
             onNavigate={setTab}
             onRefresh={refreshAll}
           />
@@ -753,23 +839,32 @@ export const App: React.FC = () => {
             members={members}
             googleStatus={googleStatus}
             isMobile={isMobile}
+            grandkidMode={grandkidMode}
             openMagicImportSignal={magicImportSignal}
             viewCommand={calendarViewCommand}
             onRefresh={refreshAll}
           />
         )}
-        {tab === 'todos' && <TodosView todos={todos} members={members} isMobile={isMobile} onRefresh={refreshAll} />}
-        {tab === 'meals' && (
+        {!grandkidMode && tab === 'todos' && (
+          <TodosView todos={todos} members={members} isMobile={isMobile} onRefresh={refreshAll} />
+        )}
+        {!grandkidMode && tab === 'meals' && (
           <MealsListsView meals={meals} recipes={recipes} lists={lists} isMobile={isMobile} onRefresh={refreshAll} />
         )}
-        {tab === 'shopping' && <ShoppingView lists={lists} isMobile={isMobile} onRefresh={refreshAll} />}
-        {tab === 'disney' && <DisneyView disney={disney} onRefresh={refreshAll} />}
-        {tab === 'draw' && <DrawingPadView doodles={doodles} onRefresh={refreshAll} />}
+        {!grandkidMode && tab === 'shopping' && (
+          <ShoppingView lists={lists} isMobile={isMobile} onRefresh={refreshAll} />
+        )}
+        {tab === 'disney' && (
+          <DisneyView disney={disney} grandkidMode={grandkidMode} onRefresh={refreshAll} />
+        )}
+        {tab === 'draw' && (
+          <DrawingPadView doodles={doodles} grandkidMode={grandkidMode} onRefresh={refreshAll} />
+        )}
         {tab === 'puzzles' && (
           <PuzzlesView members={members} initialGame={puzzleInitialGame} onSolved={refreshPuzzles} />
         )}
-        {tab === 'sonos' && <SonosView />}
-        {tab === 'settings' && (
+        {!grandkidMode && tab === 'sonos' && <SonosView />}
+        {!grandkidMode && tab === 'settings' && (
           <SettingsView
             settings={settings}
             members={members}
@@ -874,6 +969,7 @@ export const App: React.FC = () => {
         open={timersOpen}
         timers={timers}
         nowMs={now.getTime()}
+        grandkidMode={grandkidMode}
         onClose={() => setTimersOpen(false)}
         onRefresh={refreshAll}
       />
@@ -882,6 +978,7 @@ export const App: React.FC = () => {
       <VoiceAssistantModal
         open={voiceOpen}
         handsFree={voiceHandsFree}
+        grandkidMode={grandkidMode}
         onClose={() => {
           setVoiceOpen(false);
           setVoiceHandsFree(false);
@@ -890,6 +987,13 @@ export const App: React.FC = () => {
         onListeningChange={setModalMicListening}
         geminiConfigured={Boolean(settings.gemini_api_key)}
         assistantName={settings.assistant_name || ''}
+      />
+
+      {/* Parent PIN Unlock Modal */}
+      <PinModal
+        open={pinModalOpen}
+        onClose={() => setPinModalOpen(false)}
+        onUnlocked={unlockGrandkidMode}
       />
 
       {/* Festive Christmas Lights & Gentle Snowfall */}
@@ -1027,6 +1131,7 @@ export const App: React.FC = () => {
       {overlayMode !== 'none' && (
         <ScreensaverOverlay
           mode={overlayMode}
+          grandkidMode={grandkidMode}
           photoCommand={photoCommand}
           hubName={settings.hub_name || 'Our Family Hub'}
           photos={photos}

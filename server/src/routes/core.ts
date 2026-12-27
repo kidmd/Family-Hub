@@ -23,9 +23,14 @@ export const coreRouter = Router();
 // --- Settings ---
 coreRouter.get('/settings', (_req, res) => {
   const all = getAllSettings();
-  // Never leak raw OAuth token or service account JSON to client
-  const { google_tokens_json: _tokens, google_tts_service_account_json: _sa, ...safe } = all;
-  res.json(safe);
+  // Never leak raw OAuth token, service account JSON, or Parent PIN to client
+  const {
+    google_tokens_json: _tokens,
+    google_tts_service_account_json: _sa,
+    grandkid_pin: rawPin,
+    ...safe
+  } = all;
+  res.json({ ...safe, grandkid_pin_set: rawPin ? 'true' : 'false' });
 });
 
 coreRouter.put('/settings', (req, res) => {
@@ -33,14 +38,33 @@ coreRouter.put('/settings', (req, res) => {
   if (!updates || typeof updates !== 'object') {
     return res.status(400).json({ error: 'Invalid settings payload' });
   }
-  const blocked = new Set(['google_tokens_json', 'google_tts_service_account_json']);
+  const blocked = new Set(['google_tokens_json', 'google_tts_service_account_json', 'grandkid_pin_set']);
   for (const [k, v] of Object.entries(updates)) {
     if (blocked.has(k)) continue;
+    if (k === 'grandkid_pin') {
+      const cleaned = String(v ?? '').trim();
+      if (!/^\d{4}$/.test(cleaned)) {
+        return res.status(400).json({ error: 'Parent PIN must be exactly 4 digits' });
+      }
+      setSetting(k, cleaned);
+      continue;
+    }
     setSetting(k, String(v ?? ''));
   }
   const all = getAllSettings();
-  const { google_tokens_json: _tokens, google_tts_service_account_json: _sa, ...safe } = all;
-  res.json(safe);
+  const {
+    google_tokens_json: _tokens,
+    google_tts_service_account_json: _sa,
+    grandkid_pin: rawPin,
+    ...safe
+  } = all;
+  res.json({ ...safe, grandkid_pin_set: rawPin ? 'true' : 'false' });
+});
+
+coreRouter.post('/grandkid/verify-pin', (req, res) => {
+  const entered = String(req.body?.pin || '').trim();
+  const expected = getSetting('grandkid_pin', '1234').trim() || '1234';
+  res.json({ ok: entered.length > 0 && entered === expected });
 });
 
 // --- Family Members ---

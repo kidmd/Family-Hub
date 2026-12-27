@@ -16,6 +16,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
   wss.on('connection', (clientWs, req) => {
     const reqUrl = new URL(req.url || '/api/live-duplex', 'http://localhost');
     const isPreview = reqUrl.searchParams.get('preview') === '1';
+    const isGrandkidMode = reqUrl.searchParams.get('grandkid') === '1';
     const previewVoice = reqUrl.searchParams.get('voice') || '';
     const previewLocale = reqUrl.searchParams.get('locale') || '';
 
@@ -171,7 +172,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
                 {
                   text: isPreview
                     ? `You are Penny on the ${hubName}. Always speak and respond in English only, regardless of the voice or locale setting${accentHint}.`
-                    : `Always speak and respond in English only, regardless of the voice or locale setting${accentHint}. Never switch to another language. CRITICAL DATE RULE: Ignore UTC time completely! The family is in ${localTz}. Right now locally it is ${localDayStr} at ${localTimeStr}. TODAY is ${localDayStr} (NOT ${tomorrowStr}). Tomorrow is ${tomorrowStr}. Always trust this exact local weekday and date. Pronounce the family name "Reinsvold" as "Rhine-z-vold" (Rhine like the river Rhine, with a Z sound, then vold). You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. For calendar dates beyond the next 14 days or in the past, use the lookup_calendar_dates tool to check the filtered family calendar. If information is still not available, say so honestly rather than guessing. NEVER call end_conversation right after answering a question—always stay on the line and ask if there is anything else you can help with. ONLY call end_conversation AFTER the user explicitly says no, nothing else, that's all, or goodbye, and always say a brief friendly goodbye before ending.\n\n${hubContext}`,
+                    : `Always speak and respond in English only, regardless of the voice or locale setting${accentHint}. Never switch to another language.${isGrandkidMode ? ' GRANDKID MODE IS ON: You are in read-only Q&A mode for kids! NEVER add, edit, or delete shopping items, to-dos, calendar events, meals, bulletin notes, timers, memories, Sonos music, or hide photos. If asked to make changes, kindly explain an adult needs to unlock Grandkid Mode first.' : ''} CRITICAL DATE RULE: Ignore UTC time completely! The family is in ${localTz}. Right now locally it is ${localDayStr} at ${localTimeStr}. TODAY is ${localDayStr} (NOT ${tomorrowStr}). Tomorrow is ${tomorrowStr}. Always trust this exact local weekday and date. Pronounce the family name "Reinsvold" as "Rhine-z-vold" (Rhine like the river Rhine, with a Z sound, then vold). You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. For calendar dates beyond the next 14 days or in the past, use the lookup_calendar_dates tool to check the filtered family calendar. If information is still not available, say so honestly rather than guessing. NEVER call end_conversation right after answering a question—always stay on the line and ask if there is anything else you can help with. ONLY call end_conversation AFTER the user explicitly says no, nothing else, that's all, or goodbye, and always say a brief friendly goodbye before ending.\n\n${hubContext}`,
                 },
               ],
             },
@@ -216,6 +217,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
             const { action, toolOutput } = await executeToolCall(fc.name, fc.args || {}, {
               apiKey,
               model: isTurnBased ? 'gemini-live-1' : 'gemini-live-duplex-1',
+              grandkidMode: isGrandkidMode,
             });
             if (action) {
               broadcastHubEvent({ type: 'assistant_action', actions: [action] });

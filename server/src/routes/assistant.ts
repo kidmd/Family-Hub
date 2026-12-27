@@ -97,8 +97,9 @@ assistantRouter.post('/assistant/ask', async (req, res) => {
   try {
     const message = String(req.body?.message || '').trim();
     const shouldBroadcast = Boolean(req.body?.broadcast);
+    const grandkidMode = Boolean(req.body?.grandkidMode);
     if (!message) return res.status(400).json({ error: 'Message is required' });
-    const result = await processAssistantMessage(message);
+    const result = await processAssistantMessage(message, { grandkidMode });
     if (shouldBroadcast || result.actions.length > 0) {
       broadcastHubEvent({ type: 'assistant_action', reply: result.reply, actions: result.actions });
     }
@@ -114,9 +115,10 @@ assistantRouter.post('/assistant/ask-audio', async (req, res) => {
   try {
     const audioBase64 = String(req.body?.audioBase64 || '').trim();
     const mimeType = String(req.body?.mimeType || 'audio/wav');
+    const grandkidMode = Boolean(req.body?.grandkidMode);
     if (!audioBase64) return res.status(400).json({ error: 'audioBase64 is required' });
 
-    const result = await processAssistantAudio(audioBase64, mimeType);
+    const result = await processAssistantAudio(audioBase64, mimeType, { grandkidMode });
     broadcastHubEvent({ type: 'assistant_action', reply: result.reply, actions: result.actions });
     res.json(result);
   } catch (err) {

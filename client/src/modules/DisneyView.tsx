@@ -27,10 +27,11 @@ function daysUntil(isoDate: string): number {
 
 interface Props {
   disney: DisneyPayload | null;
+  grandkidMode?: boolean;
   onRefresh: () => void;
 }
 
-export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
+export const DisneyView: React.FC<Props> = ({ disney, grandkidMode = false, onRefresh }) => {
   const [subTab, setSubTab] = useState<'milestones' | 'itinerary' | 'packing' | 'rundisney'>('itinerary');
   const [tripModal, setTripModal] = useState(false);
   const [sheetUrl, setSheetUrl] = useState(disney?.sheetUrl || '');
@@ -43,6 +44,7 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
   }, [disney?.sheetUrl, sheetUrl]);
 
   const syncGoogleSheet = async () => {
+    if (grandkidMode) return;
     setSyncingSheet(true);
     setSheetMsg('');
     try {
@@ -92,6 +94,7 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
 
   const createTrip = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (grandkidMode) return;
     if (!tripName.trim() || !tripStart || !tripEnd) return;
     await api.post('/api/disney/trips', {
       name: tripName.trim(),
@@ -112,6 +115,7 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
 
   const addMilestone = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (grandkidMode) return;
     if (!activeTrip || !msTitle.trim() || !msDate) return;
     await api.post('/api/disney/milestones', {
       trip_id: activeTrip.id,
@@ -125,6 +129,7 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
 
   const addPackingItem = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (grandkidMode) return;
     if (!activeTrip || !packItem.trim()) return;
     await api.post('/api/disney/packing', {
       trip_id: activeTrip.id,
@@ -137,6 +142,7 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
 
   const saveItineraryDay = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (grandkidMode) return;
     if (!editingDay) return;
     await api.put(`/api/disney/itinerary/${editingDay.id}`, editingDay);
     setEditingDay(null);
@@ -145,6 +151,7 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
 
   const addRaceCountdown = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (grandkidMode) return;
     if (!raceTitle.trim() || !raceDate) return;
     await api.post('/api/countdowns', {
       title: raceTitle.trim(),
@@ -160,6 +167,10 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
 
   return (
     <div className="stack" style={{ paddingBottom: 28 }}>
+      {grandkidMode && (
+        <style>{`.disney-grandkid-ro button:not(.disney-subtab-btn), .disney-grandkid-ro form, .disney-grandkid-ro input, .disney-grandkid-ro select { display: none !important; }`}</style>
+      )}
+      <div className={grandkidMode ? 'stack disney-grandkid-ro' : 'stack'}>
       {/* Hero Banner */}
       <div className="disney-hero">
         <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
@@ -231,16 +242,16 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
       {/* Sub-navigation */}
       <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
         <div className="row" style={{ flexWrap: 'wrap' }}>
-          <button className={`pill ${subTab === 'itinerary' ? 'active' : ''}`} onClick={() => setSubTab('itinerary')}>
+          <button className={`pill disney-subtab-btn ${subTab === 'itinerary' ? 'active' : ''}`} onClick={() => setSubTab('itinerary')}>
             <MapPin size={15} /> Park Day Itinerary ({itinerary.length})
           </button>
-          <button className={`pill ${subTab === 'milestones' ? 'active' : ''}`} onClick={() => setSubTab('milestones')}>
+          <button className={`pill disney-subtab-btn ${subTab === 'milestones' ? 'active' : ''}`} onClick={() => setSubTab('milestones')}>
             <Sparkles size={15} /> Booking Milestones ({milestones.filter((m) => !m.completed).length})
           </button>
-          <button className={`pill ${subTab === 'packing' ? 'active' : ''}`} onClick={() => setSubTab('packing')}>
+          <button className={`pill disney-subtab-btn ${subTab === 'packing' ? 'active' : ''}`} onClick={() => setSubTab('packing')}>
             <Luggage size={15} /> Packing Checklist ({packingPct}%)
           </button>
-          <button className={`pill ${subTab === 'rundisney' ? 'active' : ''}`} onClick={() => setSubTab('rundisney')}>
+          <button className={`pill disney-subtab-btn ${subTab === 'rundisney' ? 'active' : ''}`} onClick={() => setSubTab('rundisney')}>
             <Footprints size={15} /> runDisney Training ({runEvents.length})
           </button>
         </div>
@@ -734,6 +745,7 @@ export const DisneyView: React.FC<Props> = ({ disney, onRefresh }) => {
           </form>
         </div>
       )}
+      </div>
     </div>
   );
 };

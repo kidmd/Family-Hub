@@ -19,6 +19,7 @@ interface ChatEntry {
 interface Props {
   open: boolean;
   handsFree?: boolean;
+  grandkidMode?: boolean;
   onClose: () => void;
   onActionCompleted: () => void;
   onListeningChange?: (listening: boolean) => void;
@@ -58,9 +59,17 @@ const EXAMPLE_PROMPTS = [
   'Remind me to pack running shoes',
 ];
 
+const GRANDKID_EXAMPLE_PROMPTS = [
+  'What is the weather tomorrow?',
+  'Tell me a fun animal fact!',
+  'What is for dinner tonight?',
+  'Tell me a silly joke!',
+];
+
 export const VoiceAssistantModal: React.FC<Props> = ({
   open,
   handsFree = false,
+  grandkidMode = false,
   onClose,
   onActionCompleted,
   onListeningChange,
@@ -132,7 +141,8 @@ export const VoiceAssistantModal: React.FC<Props> = ({
     const activeSources: AudioBufferSourceNode[] = [];
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${proto}//${window.location.host}/api/live-duplex`);
+    const wsQuery = grandkidMode ? '?grandkid=1' : '';
+    ws = new WebSocket(`${proto}//${window.location.host}/api/live-duplex${wsQuery}`);
 
     ws.onmessage = async (evt) => {
       if (cancelled) return;
@@ -317,7 +327,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
     try {
       const res = await api.post<{ reply: string; actions: ActionItem[]; usedGemini: boolean }>(
         '/api/assistant/ask',
-        { message: clean }
+        { message: clean, grandkidMode }
       );
       setMessages((prev) => [
         ...prev,
@@ -636,7 +646,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
 
         {/* Quick Example Chips */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {EXAMPLE_PROMPTS.map((ex) => (
+          {(grandkidMode ? GRANDKID_EXAMPLE_PROMPTS : EXAMPLE_PROMPTS).map((ex) => (
             <button
               key={ex}
               type="button"

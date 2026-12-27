@@ -24,10 +24,11 @@ const BRUSH_SIZES = [
 
 interface Props {
   doodles: Doodle[];
+  grandkidMode?: boolean;
   onRefresh: () => void;
 }
 
-export const DrawingPadView: React.FC<Props> = ({ doodles, onRefresh }) => {
+export const DrawingPadView: React.FC<Props> = ({ doodles, grandkidMode = false, onRefresh }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [color, setColor] = useState(PEN_COLORS[0]);
   const [brushSize, setBrushSize] = useState(7);
@@ -43,7 +44,7 @@ export const DrawingPadView: React.FC<Props> = ({ doodles, onRefresh }) => {
 
   const activeDoodles = doodles.filter((d) => !d.archived);
   const archivedDoodles = doodles.filter((d) => Boolean(d.archived));
-  const visibleDoodles = galleryTab === 'archived' ? archivedDoodles : activeDoodles;
+  const visibleDoodles = !grandkidMode && galleryTab === 'archived' ? archivedDoodles : activeDoodles;
 
   const daysLeftOnHome = (d: Doodle): number | null => {
     if (!d.pinned || d.archived) return null;
@@ -138,6 +139,7 @@ export const DrawingPadView: React.FC<Props> = ({ doodles, onRefresh }) => {
   };
 
   const loadDoodleForEdit = (d: Doodle) => {
+    if (grandkidMode) return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
@@ -302,25 +304,27 @@ export const DrawingPadView: React.FC<Props> = ({ doodles, onRefresh }) => {
       {/* Saved Family Doodle Gallery */}
       <div className="card stack" style={{ overflowY: 'auto', height: '100%', minHeight: 0, padding: 14 }}>
         <div className="stack" style={{ gap: 8, flexShrink: 0 }}>
-          <h3 className="card-title">🎨 Family Gallery</h3>
-          <div className="row" style={{ gap: 6 }}>
-            <button
-              type="button"
-              className={`pill ${galleryTab === 'active' ? 'active' : ''}`}
-              style={{ flex: 1, justifyContent: 'center', fontSize: 12, padding: '6px 8px' }}
-              onClick={() => setGalleryTab('active')}
-            >
-              Active ({activeDoodles.length})
-            </button>
-            <button
-              type="button"
-              className={`pill ${galleryTab === 'archived' ? 'active' : ''}`}
-              style={{ flex: 1, justifyContent: 'center', fontSize: 12, padding: '6px 8px' }}
-              onClick={() => setGalleryTab('archived')}
-            >
-              <Archive size={13} /> Archived ({archivedDoodles.length})
-            </button>
-          </div>
+          <h3 className="card-title">🎨 Family Gallery ({activeDoodles.length})</h3>
+          {!grandkidMode && (
+            <div className="row" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className={`pill ${galleryTab === 'active' ? 'active' : ''}`}
+                style={{ flex: 1, justifyContent: 'center', fontSize: 12, padding: '6px 8px' }}
+                onClick={() => setGalleryTab('active')}
+              >
+                Active ({activeDoodles.length})
+              </button>
+              <button
+                type="button"
+                className={`pill ${galleryTab === 'archived' ? 'active' : ''}`}
+                style={{ flex: 1, justifyContent: 'center', fontSize: 12, padding: '6px 8px' }}
+                onClick={() => setGalleryTab('archived')}
+              >
+                <Archive size={13} /> Archived ({archivedDoodles.length})
+              </button>
+            </div>
+          )}
         </div>
         {visibleDoodles.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', fontSize: 14 }}>
@@ -355,9 +359,9 @@ export const DrawingPadView: React.FC<Props> = ({ doodles, onRefresh }) => {
                       : `/doodles/${d.filename}${d.version ? `?v=${d.version}` : ''}`
                   }
                   alt={d.title}
-                  onClick={() => loadDoodleForEdit(d)}
-                  style={{ width: '100%', display: 'block', cursor: 'pointer' }}
-                  title="Tap to edit this doodle"
+                  onClick={grandkidMode ? undefined : () => loadDoodleForEdit(d)}
+                  style={{ width: '100%', display: 'block', cursor: grandkidMode ? 'default' : 'pointer' }}
+                  title={grandkidMode ? d.title : 'Tap to edit this doodle'}
                 />
                 <div
                   className="stack"
@@ -378,59 +382,61 @@ export const DrawingPadView: React.FC<Props> = ({ doodles, onRefresh }) => {
                       </span>
                     )}
                   </div>
-                  <div className="row" style={{ gap: 6 }}>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      style={{ flex: 1, minHeight: 32, padding: '0 8px', fontSize: 12 }}
-                      title="Edit this doodle"
-                      onClick={() => loadDoodleForEdit(d)}
-                    >
-                      <Pencil size={13} /> Edit
-                    </button>
-                    {d.archived ? (
+                  {!grandkidMode && (
+                    <div className="row" style={{ gap: 6 }}>
                       <button
                         type="button"
-                        className="btn btn-sm btn-gold"
-                        style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
-                        title="Restore back to Active gallery"
-                        onClick={async () => {
-                          await api.put(`/api/doodles/${d.id}`, { archived: false });
-                          onRefresh();
-                        }}
+                        className="btn btn-sm"
+                        style={{ flex: 1, minHeight: 32, padding: '0 8px', fontSize: 12 }}
+                        title="Edit this doodle"
+                        onClick={() => loadDoodleForEdit(d)}
                       >
-                        <ArchiveRestore size={13} /> Restore
+                        <Pencil size={13} /> Edit
                       </button>
-                    ) : (
-                      <>
+                      {d.archived ? (
                         <button
                           type="button"
-                          className={`btn btn-sm ${d.pinned ? 'btn-gold' : ''}`}
+                          className="btn btn-sm btn-gold"
                           style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
-                          title={d.pinned ? 'Unpin from Home' : 'Pin to Home (7 days)'}
+                          title="Restore back to Active gallery"
                           onClick={async () => {
-                            await api.put(`/api/doodles/${d.id}`, { pinned: !d.pinned });
+                            await api.put(`/api/doodles/${d.id}`, { archived: false });
                             onRefresh();
                           }}
                         >
-                          <Pin size={13} />
+                          <ArchiveRestore size={13} /> Restore
                         </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
-                          title="Move to Archived folder (never deleted)"
-                          onClick={async () => {
-                            if (editingDoodleId === d.id) setEditingDoodleId(null);
-                            await api.del(`/api/doodles/${d.id}`);
-                            onRefresh();
-                          }}
-                        >
-                          <Archive size={13} />
-                        </button>
-                      </>
-                    )}
-                  </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${d.pinned ? 'btn-gold' : ''}`}
+                            style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
+                            title={d.pinned ? 'Unpin from Home' : 'Pin to Home (7 days)'}
+                            onClick={async () => {
+                              await api.put(`/api/doodles/${d.id}`, { pinned: !d.pinned });
+                              onRefresh();
+                            }}
+                          >
+                            <Pin size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
+                            title="Move to Archived folder (never deleted)"
+                            onClick={async () => {
+                              if (editingDoodleId === d.id) setEditingDoodleId(null);
+                              await api.del(`/api/doodles/${d.id}`);
+                              onRefresh();
+                            }}
+                          >
+                            <Archive size={13} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             );

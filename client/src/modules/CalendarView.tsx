@@ -11,6 +11,7 @@ interface Props {
   members: FamilyMember[];
   googleStatus: GoogleStatus | null;
   isMobile?: boolean;
+  grandkidMode?: boolean;
   openMagicImportSignal?: number;
   viewCommand?: { mode: ViewMode; nonce: number } | null;
   onRefresh: () => void;
@@ -40,6 +41,7 @@ export const CalendarView: React.FC<Props> = ({
   members,
   googleStatus,
   isMobile = false,
+  grandkidMode = false,
   openMagicImportSignal = 0,
   viewCommand = null,
   onRefresh,
@@ -158,6 +160,7 @@ export const CalendarView: React.FC<Props> = ({
   };
 
   const openNewModal = (defaultDate?: string) => {
+    if (grandkidMode) return;
     setEditing(null);
     setTitle('');
     setDate(defaultDate || toLocalDateStr(cursor));
@@ -173,6 +176,7 @@ export const CalendarView: React.FC<Props> = ({
   };
 
   const openEditModal = (ev: CalendarEvent) => {
+    if (grandkidMode) return;
     setEditing(ev);
     setTitle(ev.title);
     setDate(ev.start_time.slice(0, 10));
@@ -379,14 +383,16 @@ export const CalendarView: React.FC<Props> = ({
                 </button>
               ))}
             </div>
-            {googleStatus?.connected && (
+            {!grandkidMode && googleStatus?.connected && (
               <button className="btn btn-sm" onClick={handleGoogleSync} disabled={syncing}>
                 <RefreshCw size={15} /> {syncing ? 'Syncing...' : 'Sync Google'}
               </button>
             )}
-            <button className="btn btn-gold" onClick={() => openNewModal()}>
-              <Plus size={18} /> Add Event
-            </button>
+            {!grandkidMode && (
+              <button className="btn btn-gold" onClick={() => openNewModal()}>
+                <Plus size={18} /> Add Event
+              </button>
+            )}
           </div>
         </div>
       )}

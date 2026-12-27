@@ -32,11 +32,12 @@ interface Props {
   open: boolean;
   timers: TimerItem[];
   nowMs: number;
+  grandkidMode?: boolean;
   onClose: () => void;
   onRefresh: () => void;
 }
 
-export const TimersModal: React.FC<Props> = ({ open, timers, nowMs, onClose, onRefresh }) => {
+export const TimersModal: React.FC<Props> = ({ open, timers, nowMs, grandkidMode = false, onClose, onRefresh }) => {
   const [tab, setTab] = useState<'timer' | 'reminder'>('timer');
   const [timerLabel, setTimerLabel] = useState('');
   const [timerMins, setTimerMins] = useState('10');
@@ -156,55 +157,59 @@ export const TimersModal: React.FC<Props> = ({ open, timers, nowMs, onClose, onR
                       {isRinging ? '0:00' : formatRemaining(rem)}
                     </span>
 
-                    {isRinging ? (
-                      <button
-                        className="btn btn-sm btn-gold"
-                        onClick={async () => {
-                          await api.put(`/api/timers/${t.id}`, { action: 'dismiss' });
-                          onRefresh();
-                        }}
-                      >
-                        Dismiss
-                      </button>
-                    ) : (
+                    {!grandkidMode && (
                       <>
-                        {t.kind === 'timer' && (
+                        {isRinging ? (
+                          <button
+                            className="btn btn-sm btn-gold"
+                            onClick={async () => {
+                              await api.put(`/api/timers/${t.id}`, { action: 'dismiss' });
+                              onRefresh();
+                            }}
+                          >
+                            Dismiss
+                          </button>
+                        ) : (
                           <>
-                            <button
-                              className="btn btn-sm"
-                              onClick={async () => {
-                                await api.put(`/api/timers/${t.id}`, { action: isPaused ? 'resume' : 'pause' });
-                                onRefresh();
-                              }}
-                              title={isPaused ? 'Resume' : 'Pause'}
-                            >
-                              {isPaused ? <Play size={14} /> : <Pause size={14} />}
-                            </button>
-                            <button
-                              className="btn btn-sm"
-                              onClick={async () => {
-                                await api.put(`/api/timers/${t.id}`, { add_seconds: 60 });
-                                onRefresh();
-                              }}
-                            >
-                              +1m
-                            </button>
+                            {t.kind === 'timer' && (
+                              <>
+                                <button
+                                  className="btn btn-sm"
+                                  onClick={async () => {
+                                    await api.put(`/api/timers/${t.id}`, { action: isPaused ? 'resume' : 'pause' });
+                                    onRefresh();
+                                  }}
+                                  title={isPaused ? 'Resume' : 'Pause'}
+                                >
+                                  {isPaused ? <Play size={14} /> : <Pause size={14} />}
+                                </button>
+                                <button
+                                  className="btn btn-sm"
+                                  onClick={async () => {
+                                    await api.put(`/api/timers/${t.id}`, { add_seconds: 60 });
+                                    onRefresh();
+                                  }}
+                                >
+                                  +1m
+                                </button>
+                              </>
+                            )}
                           </>
                         )}
+
+                        <button
+                          className="btn btn-sm btn-danger"
+                          style={{ padding: '0 10px' }}
+                          onClick={async () => {
+                            await api.del(`/api/timers/${t.id}`);
+                            onRefresh();
+                          }}
+                          title="Delete"
+                        >
+                          <Trash2 size={14} />
+                        </button>
                       </>
                     )}
-
-                    <button
-                      className="btn btn-sm btn-danger"
-                      style={{ padding: '0 10px' }}
-                      onClick={async () => {
-                        await api.del(`/api/timers/${t.id}`);
-                        onRefresh();
-                      }}
-                      title="Delete"
-                    >
-                      <Trash2 size={14} />
-                    </button>
                   </div>
                 </div>
               );
@@ -212,7 +217,15 @@ export const TimersModal: React.FC<Props> = ({ open, timers, nowMs, onClose, onR
           </div>
         )}
 
+        {grandkidMode && timers.length === 0 && (
+          <div style={{ color: 'var(--text-muted)', fontSize: 14, padding: '8px 0' }}>
+            No active timers or reminders right now.
+          </div>
+        )}
+
         {/* Mode Toggle */}
+        {!grandkidMode && (
+          <>
         <div className="row">
           <button className={`pill ${tab === 'timer' ? 'active' : ''}`} onClick={() => setTab('timer')}>
             <Timer size={14} /> New Timer
@@ -316,6 +329,8 @@ export const TimersModal: React.FC<Props> = ({ open, timers, nowMs, onClose, onR
               </button>
             </div>
           </form>
+        )}
+          </>
         )}
       </div>
     </div>

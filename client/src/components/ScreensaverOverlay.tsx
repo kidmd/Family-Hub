@@ -20,6 +20,7 @@ import {
 
 interface Props {
   mode: 'photos' | 'newspaper' | 'sleep';
+  grandkidMode?: boolean;
   hubName: string;
   photos: PhotoStatus | null;
   onThisDay: OnThisDayPayload | null;
@@ -113,6 +114,7 @@ function daysUntil(isoDate: string): number {
 
 export const ScreensaverOverlay: React.FC<Props> = ({
   mode,
+  grandkidMode = false,
   hubName,
   photos,
   onThisDay,
@@ -1255,7 +1257,8 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                 </button>
               </>
             )}
-            {currentPhoto &&
+            {!grandkidMode &&
+              currentPhoto &&
               (isPairedPortrait && nextPhoto ? (
                 <>
                   <button
@@ -1303,38 +1306,42 @@ export const ScreensaverOverlay: React.FC<Props> = ({
             >
               {filterQuality ? '✨ Smart Filter: On' : '✨ Smart Filter: Off'}
             </button>
-            <button
-              type="button"
-              className="screensaver-ctrl-btn"
-              onClick={async () => {
-                try {
-                  const res = await fetch('/api/photos/qr');
-                  if (res.ok) setQrModal(await res.json());
-                } catch {
-                  // ignore
-                }
-              }}
-            >
-              📱 QR Upload
-            </button>
-            <button
-              type="button"
-              className="screensaver-ctrl-btn"
-              onClick={() => setQuickAddOpen(true)}
-            >
-              🛒 Quick Add
-            </button>
-            {currentPhoto && photoMeta[currentPhoto.id]?.sender_email && (
-              <button
-                type="button"
-                className="screensaver-ctrl-btn"
-                onClick={async () => {
-                  const res = await fetch(`/api/photos/${currentPhoto.id}/thanks`, { method: 'POST' });
-                  if (res.ok) setThanksSentId(currentPhoto.id);
-                }}
-              >
-                {thanksSentId === currentPhoto.id ? '❤️ Sent!' : '❤️ Send Thanks'}
-              </button>
+            {!grandkidMode && (
+              <>
+                <button
+                  type="button"
+                  className="screensaver-ctrl-btn"
+                  onClick={async () => {
+                    try {
+                      const res = await fetch('/api/photos/qr');
+                      if (res.ok) setQrModal(await res.json());
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                >
+                  📱 QR Upload
+                </button>
+                <button
+                  type="button"
+                  className="screensaver-ctrl-btn"
+                  onClick={() => setQuickAddOpen(true)}
+                >
+                  🛒 Quick Add
+                </button>
+                {currentPhoto && photoMeta[currentPhoto.id]?.sender_email && (
+                  <button
+                    type="button"
+                    className="screensaver-ctrl-btn"
+                    onClick={async () => {
+                      const res = await fetch(`/api/photos/${currentPhoto.id}/thanks`, { method: 'POST' });
+                      if (res.ok) setThanksSentId(currentPhoto.id);
+                    }}
+                  >
+                    {thanksSentId === currentPhoto.id ? '❤️ Sent!' : '❤️ Send Thanks'}
+                  </button>
+                )}
+              </>
             )}
           </div>
           <button

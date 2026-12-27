@@ -43,6 +43,8 @@ interface Props {
 export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll }) => {
   const [form, setForm] = useState<Settings>(settings);
   const [savedToast, setSavedToast] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [pinMsg, setPinMsg] = useState('');
 
   // Family member add form
   const [newMemberName, setNewMemberName] = useState('');
@@ -338,6 +340,62 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
           <button className="btn btn-primary" onClick={() => saveSettings()}>
             Save Hub Settings
           </button>
+        </div>
+
+        {/* Grandkid Mode (Guest Lock) */}
+        <div className="card stack">
+          <h3 className="card-title">🔒 Grandkid Mode (Guest Lock)</h3>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+            Tap the lock icon in the top bar anytime to put this device into Grandkid Mode (read-only Calendar &amp;
+            Disney, create-only Draw, Puzzles, Photos without hiding, and Penny Q&amp;A only). Default PIN is{' '}
+            <strong>1234</strong>.
+          </p>
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <label className="stack" style={{ gap: 4, flex: 1, minWidth: 160 }}>
+              <span style={{ fontSize: 12, fontWeight: 700 }}>New 4-Digit Parent PIN</span>
+              <input
+                className="input"
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                placeholder="4 digits (e.g. 1234)"
+                value={newPin}
+                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn-gold"
+              disabled={newPin.length !== 4}
+              onClick={async () => {
+                setPinMsg('');
+                try {
+                  await api.put('/api/settings', { grandkid_pin: newPin });
+                  setNewPin('');
+                  setPinMsg('Parent PIN updated!');
+                  setTimeout(() => setPinMsg(''), 3000);
+                } catch (err) {
+                  setPinMsg(err instanceof Error ? err.message : 'Failed to update PIN');
+                }
+              }}
+            >
+              Update PIN
+            </button>
+          </div>
+          {pinMsg && <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--success)' }}>{pinMsg}</div>}
+          <label className="stack" style={{ gap: 4 }}>
+            <span style={{ fontSize: 12, fontWeight: 700 }}>Auto-Lock After Idle (per device)</span>
+            <select
+              className="select"
+              value={form.grandkid_autolock_minutes || '0'}
+              onChange={(e) => saveSettings({ grandkid_autolock_minutes: e.target.value })}
+            >
+              <option value="0">Off (manual lock only)</option>
+              <option value="5">After 5 minutes idle</option>
+              <option value="15">After 15 minutes idle</option>
+              <option value="30">After 30 minutes idle</option>
+            </select>
+          </label>
         </div>
 
         {/* Phone Companion QR */}

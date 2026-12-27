@@ -41,6 +41,7 @@ interface Props {
   weather: WeatherData | null;
   sports: SportsTeamStatus[];
   isMobile?: boolean;
+  grandkidMode?: boolean;
   onNavigate: (tab: NavTab) => void;
   onRefresh: () => void;
 }
@@ -57,6 +58,7 @@ export const OverviewView: React.FC<Props> = ({
   weather,
   sports,
   isMobile = false,
+  grandkidMode = false,
   onNavigate,
   onRefresh,
 }) => {
@@ -500,9 +502,11 @@ export const OverviewView: React.FC<Props> = ({
               <h3 className="card-title">
                 <UtensilsCrossed size={18} className="gold-sparkle" /> Tonight’s Dinner
               </h3>
-              <button className="btn btn-sm" onClick={() => onNavigate('meals')}>
-                Meal Plan
-              </button>
+              {!grandkidMode && (
+                <button className="btn btn-sm" onClick={() => onNavigate('meals')}>
+                  Meal Plan
+                </button>
+              )}
             </div>
             {tonightMeal ? (
               <div>
@@ -516,39 +520,41 @@ export const OverviewView: React.FC<Props> = ({
             )}
           </div>
 
-          <div className="card stack">
-            <div className="card-header" style={{ marginBottom: 0 }}>
-              <h3 className="card-title">✅ Family To-Dos</h3>
-              <button className="btn btn-sm" onClick={() => onNavigate('todos')}>
-                All Tasks
-              </button>
-            </div>
-            {openTodos.length === 0 ? (
-              <div style={{ color: 'var(--text-muted)', fontSize: 14 }}>Everything done! ✨</div>
-            ) : (
-              openTodos.map((t) => {
-                const assignee = t.member_id ? members.find((m) => m.id === t.member_id) : null;
-                return (
-                  <div key={t.id} className="row" style={{ justifyContent: 'space-between', fontSize: 14, gap: 8 }}>
-                    <span style={{ fontWeight: 600, flex: 1 }}>• {t.title}</span>
-                    <div className="row" style={{ gap: 6, flexShrink: 0 }}>
-                      <span
-                        className="badge"
-                        style={
-                          assignee
-                            ? { background: `${assignee.color}22`, color: 'var(--text)', border: `1px solid ${assignee.color}` }
-                            : undefined
-                        }
-                      >
-                        {assignee ? `${assignee.avatar} ${assignee.name}` : '🏡 Household'}
-                      </span>
-                      {t.due_date && <span className="badge">{t.due_date}</span>}
+          {!grandkidMode && (
+            <div className="card stack">
+              <div className="card-header" style={{ marginBottom: 0 }}>
+                <h3 className="card-title">✅ Family To-Dos</h3>
+                <button className="btn btn-sm" onClick={() => onNavigate('todos')}>
+                  All Tasks
+                </button>
+              </div>
+              {openTodos.length === 0 ? (
+                <div style={{ color: 'var(--text-muted)', fontSize: 14 }}>Everything done! ✨</div>
+              ) : (
+                openTodos.map((t) => {
+                  const assignee = t.member_id ? members.find((m) => m.id === t.member_id) : null;
+                  return (
+                    <div key={t.id} className="row" style={{ justifyContent: 'space-between', fontSize: 14, gap: 8 }}>
+                      <span style={{ fontWeight: 600, flex: 1 }}>• {t.title}</span>
+                      <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                        <span
+                          className="badge"
+                          style={
+                            assignee
+                              ? { background: `${assignee.color}22`, color: 'var(--text)', border: `1px solid ${assignee.color}` }
+                              : undefined
+                          }
+                        >
+                          {assignee ? `${assignee.avatar} ${assignee.name}` : '🏡 Household'}
+                        </span>
+                        {t.due_date && <span className="badge">{t.due_date}</span>}
+                      </div>
                     </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
+                  );
+                })
+              )}
+            </div>
+          )}
         </div>
           </div>
 
@@ -623,12 +629,14 @@ export const OverviewView: React.FC<Props> = ({
               <h3 className="card-title">
                 <StickyNote size={18} className="gold-sparkle" /> Family Bulletin
               </h3>
-              <button className="btn btn-sm" onClick={() => setAddingNote(!addingNote)}>
-                <Plus size={14} /> Note
-              </button>
+              {!grandkidMode && (
+                <button className="btn btn-sm" onClick={() => setAddingNote(!addingNote)}>
+                  <Plus size={14} /> Note
+                </button>
+              )}
             </div>
 
-            {addingNote && (
+            {!grandkidMode && addingNote && (
               <form onSubmit={addNote} className="stack" style={{ gap: 8 }}>
                 <input
                   className="input"
@@ -662,15 +670,17 @@ export const OverviewView: React.FC<Props> = ({
               >
                 <div className="row" style={{ justifyContent: 'space-between' }}>
                   <strong style={{ fontSize: 14 }}>{n.title || 'Family Note'}</strong>
-                  <button
-                    style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#7c6f46' }}
-                    onClick={async () => {
-                      await api.del(`/api/bulletin/${n.id}`);
-                      onRefresh();
-                    }}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  {!grandkidMode && (
+                    <button
+                      style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#7c6f46' }}
+                      onClick={async () => {
+                        await api.del(`/api/bulletin/${n.id}`);
+                        onRefresh();
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </div>
                 <div style={{ fontSize: 13, marginTop: 4, lineHeight: 1.45 }}>{n.body}</div>
               </div>

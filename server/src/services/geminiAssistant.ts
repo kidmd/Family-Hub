@@ -198,11 +198,61 @@ async function performGroundedGeminiSearch(apiKey: string, model: string, query:
   }
 }
 
+const GRANDKID_ALLOWED_TOOLS = new Set([
+  'web_search',
+  'lookup_calendar_dates',
+  'end_conversation',
+  'control_screen',
+]);
+
+const GRANDKID_ALLOWED_SCREENS = new Set([
+  'overview',
+  'calendar',
+  'calendar_day',
+  'calendar_week',
+  'calendar_month',
+  'draw',
+  'puzzles',
+  'disney',
+  'photos',
+  'newspaper',
+  'next_photo',
+  'prev_photo',
+  'pause_photos',
+  'resume_photos',
+  'morning_brief',
+  'weather',
+]);
+
 export async function executeToolCall(
   name: string,
   args: Record<string, unknown>,
-  geminiConfig?: { apiKey: string; model: string }
+  geminiConfig?: { apiKey: string; model: string; grandkidMode?: boolean }
 ): Promise<{ action?: AssistantActionResult; toolOutput: Record<string, unknown> }> {
+  if (geminiConfig?.grandkidMode) {
+    if (!GRANDKID_ALLOWED_TOOLS.has(name)) {
+      return {
+        toolOutput: {
+          blocked: true,
+          message:
+            'Grandkid Mode is locked, so I can only answer questions right now. Ask an adult to unlock it to make changes!',
+        },
+      };
+    }
+    if (name === 'control_screen') {
+      const targetScreen = String(args.screen || 'overview').trim().toLowerCase();
+      if (!GRANDKID_ALLOWED_SCREENS.has(targetScreen)) {
+        return {
+          toolOutput: {
+            blocked: true,
+            message:
+              'That screen or photo action is locked during Grandkid Mode. Ask an adult to unlock it!',
+          },
+        };
+      }
+    }
+  }
+
   if (name === 'web_search') {
     const q = String(args.query || '').trim();
     if (!q) return { toolOutput: { query: q, results: 'Empty query' } };
@@ -1456,7 +1506,8 @@ async function runGeminiConversation(
   model: string,
   systemInstruction: string,
   userParts: Record<string, unknown>[],
-  historyUserLabel?: string
+  historyUserLabel?: string,
+  grandkidMode = false
 ): Promise<AssistantResponse> {
   const contents: Record<string, unknown>[] = [
     ...getRecentHistoryContents(),
@@ -1497,9 +1548,15 @@ async function runGeminiConversation(
     for (const fc of functionCalls) {
       const name = fc.functionCall!.name;
       const args = fc.functionCall!.args || {};
-      const { action, toolOutput } = await executeToolCall(name, args, { apiKey, model: activeModel });
+      const { action, toolOutput } = await executeToolCall(name, args, {
+        apiKey,
+        model: activeModel,
+        grandkidMode,
+      });
       if (action) actions.push(action);
-      if (name === 'web_search') needsFollowup = true;
+      if (name === 'web_search' || name === 'lookup_calendar_dates' || Boolean(toolOutput?.blocked)) {
+        needsFollowup = true;
+      }
       functionResponses.push({
         functionResponse: {
           name,
@@ -1594,7 +1651,11 @@ function buildPersonaHeader(): string {
     : `You are the warm, welcoming, gracious voice assistant inside "${hubName}".`;
 }
 
-export async function processAssistantMessage(prompt: string): Promise<AssistantResponse> {
+export async function processAssistantMessage(
+  prompt: string,
+  opts: { grandkidMode?: boolean } = {}
+): Promise<AssistantResponse> {
+  const grandkidMode = Boolean(opts.grandkidMode);
   if (/^\s*(good morning|morning brief(ing)?|give me (my|the) morning brief(ing)?)\s*[.!?]*$/i.test(prompt)) {
     const brief = await generateMorningBrief();
     recordConversationTurn(prompt, brief.script);
@@ -1609,11 +1670,22 @@ export async function processAssistantMessage(prompt: string): Promise<Assistant
   const model = getSetting('gemini_model', 'gemini-flash-lite-latest').trim() || 'gemini-flash-lite-latest';
 
   if (!apiKey) {
+    if (grandkidMode) {
+      return {
+        reply: 'Grandkid Mode is locked, so I can only answer questions right now!',
+        actions: [],
+        usedGemini: false,
+      };
+    }
     return localFallback(prompt);
   }
 
+  const grandkidRule = grandkidMode
+    ? '\nGRANDKID MODE IS ON: You are in read-only Q&A mode for kids! NEVER add, edit, or delete shopping items, to-dos, calendar events, meals, bulletin notes, timers, memories, Sonos music, or hide photos. If asked to change anything, kindly say an adult needs to unlock Grandkid Mode first.'
+    : '';
+
   const liveContext = await buildHubContext();
-  const systemInstruction = `${buildPersonaHeader()}
+  const systemInstruction = `${buildPersonaHeader()}${grandkidRule}
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-3 short sentences).
 When the user asks about live sports, rankings, scores, current news, recent events, or anything needing up-to-date internet info, ALWAYS call the web_search tool first! Never say you don't have internet access.
 When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, pin a note, remember/forget a family fact, or set your name, ALWAYS call the matching tool function immediately.
@@ -1671,8 +1743,9 @@ ${liveContext}`,
   }
 
   try {
-    return await runGeminiConversation(apiKey, model, systemInstruction, [{ text: prompt }], prompt);
+    return await runGeminiConversation(apiKey, model, systemInstruction, [{ text: prompt }], prompt, grandkidMode);
   } catch (err) {
+    if (grandkidMode) throw err;
     const fallback = await localFallback(prompt);
     if (fallback.actions.length > 0) {
       return fallback;
@@ -1683,8 +1756,10 @@ ${liveContext}`,
 
 export async function processAssistantAudio(
   audioBase64: string,
-  mimeType = 'audio/wav'
+  mimeType = 'audio/wav',
+  opts: { grandkidMode?: boolean } = {}
 ): Promise<AssistantResponse> {
+  const grandkidMode = Boolean(opts.grandkidMode);
   const apiKey = getSetting('gemini_api_key', '').trim();
   const model = getSetting('gemini_model', 'gemini-flash-lite-latest').trim() || 'gemini-flash-lite-latest';
 
@@ -1697,7 +1772,11 @@ export async function processAssistantAudio(
     };
   }
 
-  const systemInstruction = `${buildPersonaHeader()}
+  const grandkidRule = grandkidMode
+    ? '\nGRANDKID MODE IS ON: You are in read-only Q&A mode for kids! NEVER add, edit, or delete shopping items, to-dos, calendar events, meals, bulletin notes, timers, memories, Sonos music, or hide photos. If asked to change anything, kindly say an adult needs to unlock Grandkid Mode first.'
+    : '';
+
+  const systemInstruction = `${buildPersonaHeader()}${grandkidRule}
 Listen carefully to the user's spoken audio.
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-2 short sentences).
 When the user asks about live sports, rankings, scores, current news, or up-to-date info, ALWAYS call the web_search tool first!
@@ -1721,7 +1800,8 @@ ${await buildHubContext()}`;
         text: 'Listen to this spoken family request, execute any needed tools (web_search, shopping list, calendar, to-dos, meals, bulletin, remember_fact, set_assistant_name, end_conversation), and respond concisely.',
       },
     ],
-    '[Voice audio request]'
+    '[Voice audio request]',
+    grandkidMode
   );
   return {
     ...res,
