@@ -4,6 +4,7 @@ import { db, getSetting, setSetting } from '../db/database.js';
 import { clearConversationHistory, processAssistantAudio, processAssistantMessage } from '../services/geminiAssistant.js';
 import { generateMorningBrief } from '../services/morningBrief.js';
 import { addSseClient, broadcastHubEvent } from '../services/hubEvents.js';
+import { verifyVoiceprintFromWavBase64 } from '../services/voiceprint.js';
 import { getMonthlyUsageSummary, recordSttUsage, recordTtsUsage } from '../services/usageTracker.js';
 
 export const assistantRouter = Router();
@@ -115,12 +116,25 @@ assistantRouter.post('/assistant/ask-audio', async (req, res) => {
   try {
     const audioBase64 = String(req.body?.audioBase64 || '').trim();
     const mimeType = String(req.body?.mimeType || 'audio/wav');
-    const grandkidMode = Boolean(req.body?.grandkidMode);
+    let grandkidMode = Boolean(req.body?.grandkidMode);
+    let verifiedAdult: string | null = null;
     if (!audioBase64) return res.status(400).json({ error: 'audioBase64 is required' });
+
+    if (grandkidMode) {
+      try {
+        const match = verifyVoiceprintFromWavBase64(audioBase64);
+        if (match.matched && match.name) {
+          grandkidMode = false;
+          verifiedAdult = match.name;
+        }
+      } catch {
+        // Keep grandkidMode locked if voiceprint verification cannot parse audio
+      }
+    }
 
     const result = await processAssistantAudio(audioBase64, mimeType, { grandkidMode });
     broadcastHubEvent({ type: 'assistant_action', reply: result.reply, actions: result.actions });
-    res.json(result);
+    res.json({ ...result, verifiedAdult });
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Audio assistant error',

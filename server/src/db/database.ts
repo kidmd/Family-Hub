@@ -261,6 +261,15 @@ export function initDatabase() {
       fact TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS adult_voiceprints (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      samples_count INTEGER NOT NULL DEFAULT 1,
+      embedding_json TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   try {
@@ -419,6 +428,7 @@ function seedDefaults() {
     theme_mode: 'storybook',
     grandkid_pin: '1234',
     grandkid_autolock_minutes: '0',
+    grandkid_voiceprint_sensitivity: 'balanced',
   };
 
   for (const [k, v] of Object.entries(defaults)) {

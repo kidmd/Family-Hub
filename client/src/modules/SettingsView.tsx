@@ -14,6 +14,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { api } from '../api';
+import { recordPcm16WavBase64 } from '../utils/wavRecorder';
 import { FamilyMember, GoogleStatus, PhotoStatus, Settings } from '../types';
 import {
   getSavedVoiceName,
@@ -45,6 +46,35 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
   const [savedToast, setSavedToast] = useState('');
   const [newPin, setNewPin] = useState('');
   const [pinMsg, setPinMsg] = useState('');
+  const [voiceprints, setVoiceprints] = useState<
+    { id: number; name: string; samples_count: number; updated_at: string }[]
+  >([]);
+  const [vpName, setVpName] = useState('');
+  const [vpSamples, setVpSamples] = useState<string[]>([]);
+  const [vpRecording, setVpRecording] = useState(false);
+  const [vpTesting, setVpTesting] = useState(false);
+  const [vpStatus, setVpStatus] = useState('');
+
+  const VP_PROMPTS = [
+    '“Hey Penny, add milk and eggs to Hy-Vee.”',
+    '“Hey Penny, what is on our family calendar tomorrow?”',
+    '“Hey Penny, play our kitchen playlist on Sonos.”',
+  ];
+
+  const loadVoiceprints = async () => {
+    try {
+      const list = await api.get<{ id: number; name: string; samples_count: number; updated_at: string }[]>(
+        '/api/voiceprints'
+      );
+      setVoiceprints(list);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    loadVoiceprints();
+  }, []);
 
   // Family member add form
   const [newMemberName, setNewMemberName] = useState('');
@@ -396,6 +426,164 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
               <option value="30">After 30 minutes idle</option>
             </select>
           </label>
+
+          {/* Adult Voiceprints Subsection */}
+          <div
+            className="stack"
+            style={{
+              gap: 10,
+              marginTop: 8,
+              paddingTop: 12,
+              borderTop: '1px solid var(--border)',
+            }}
+          >
+            <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <strong style={{ fontSize: 14 }}>🎙️ Adult Voiceprints ({voiceprints.length} enrolled)</strong>
+              <select
+                className="select"
+                style={{ width: 'auto', minHeight: 34, fontSize: 12 }}
+                value={form.grandkid_voiceprint_sensitivity || 'balanced'}
+                onChange={(e) => saveSettings({ grandkid_voiceprint_sensitivity: e.target.value })}
+                title="Voice match sensitivity"
+              >
+                <option value="strict">Sensitivity: Strict</option>
+                <option value="balanced">Sensitivity: Balanced</option>
+                <option value="relaxed">Sensitivity: Relaxed</option>
+              </select>
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+              Record 3 short voice samples per adult. While Grandkid Mode is locked, Penny still blocks kids from
+              changing lists or calendar — but automatically allows full commands when she recognizes an enrolled adult
+              voice!
+            </p>
+
+            {/* Enrolled Adults List */}
+            {voiceprints.length > 0 && (
+              <div className="stack" style={{ gap: 6 }}>
+                {voiceprints.map((vp) => (
+                  <div
+                    key={vp.id}
+                    className="row"
+                    style={{
+                      justifyContent: 'space-between',
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      background: 'var(--bg)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    <div>
+                      <strong style={{ fontSize: 13 }}>{vp.name}</strong>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginLeft: 8 }}>
+                        {vp.samples_count} sample{vp.samples_count === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      style={{ minHeight: 30, padding: '0 8px' }}
+                      onClick={async () => {
+                        await api.del(`/api/voiceprints/${vp.id}`);
+                        loadVoiceprints();
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Enroll New Adult */}
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: 150 }}
+                placeholder="Adult name (e.g. Grandpa, Grandma)"
+                value={vpName}
+                onChange={(e) => setVpName(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-sm btn-gold"
+                disabled={vpRecording || vpTesting || vpSamples.length >= 3}
+                onClick={async () => {
+                  setVpRecording(true);
+                  setVpStatus(`🎙️ Recording sample ${vpSamples.length + 1} of 3 — speak now (3.5s)...`);
+                  try {
+                    const b64 = await recordPcm16WavBase64(3500);
+                    setVpSamples((prev) => [...prev, b64]);
+                    setVpStatus(`✅ Captured sample ${vpSamples.length + 1} of 3!`);
+                  } catch (err) {
+                    setVpStatus(err instanceof Error ? err.message : 'Microphone recording failed');
+                  } finally {
+                    setVpRecording(false);
+                  }
+                }}
+              >
+                {vpRecording ? '🎙️ Listening...' : `🎙️ Record Sample (${vpSamples.length}/3)`}
+              </button>
+              {vpSamples.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!vpName.trim() || vpRecording}
+                  onClick={async () => {
+                    setVpStatus('Saving voiceprint...');
+                    try {
+                      await api.post('/api/voiceprints', { name: vpName.trim(), samples: vpSamples });
+                      setVpName('');
+                      setVpSamples([]);
+                      setVpStatus('✅ Adult voiceprint saved!');
+                      loadVoiceprints();
+                    } catch (err) {
+                      setVpStatus(err instanceof Error ? err.message : 'Failed to save voiceprint');
+                    }
+                  }}
+                >
+                  Save Voiceprint
+                </button>
+              )}
+              {voiceprints.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={vpRecording || vpTesting}
+                  onClick={async () => {
+                    setVpTesting(true);
+                    setVpStatus('🎙️ Speak a sentence for 3.5 seconds to test...');
+                    try {
+                      const b64 = await recordPcm16WavBase64(3500);
+                      const res = await api.post<{
+                        matched: boolean;
+                        name: string | null;
+                        score: number;
+                        threshold: number;
+                      }>('/api/voiceprints/verify', { audioBase64: b64 });
+                      setVpStatus(
+                        res.matched
+                          ? `✅ Matched adult: ${res.name} (score ${Math.round(res.score * 100)}%, threshold ${Math.round(res.threshold * 100)}%)`
+                          : `🔒 Not matched — stayed in Grandkid Mode (best score ${Math.round(res.score * 100)}%, needs ${Math.round(res.threshold * 100)}%)`
+                      );
+                    } catch (err) {
+                      setVpStatus(err instanceof Error ? err.message : 'Test failed');
+                    } finally {
+                      setVpTesting(false);
+                    }
+                  }}
+                >
+                  {vpTesting ? 'Testing...' : '🧪 Test My Voice'}
+                </button>
+              )}
+            </div>
+
+            {vpSamples.length < 3 && (
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Sample {vpSamples.length + 1} prompt: <em>{VP_PROMPTS[vpSamples.length]}</em>
+              </div>
+            )}
+            {vpStatus && <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text)' }}>{vpStatus}</div>}
+          </div>
         </div>
 
         {/* Phone Companion QR */}

@@ -4,6 +4,7 @@ import { getSetting } from '../db/database.js';
 import { getDailyLiveDuplexSeconds, recordLiveDuplexSeconds } from './usageTracker.js';
 import { buildHubContext, executeToolCall, GEMINI_TOOLS } from './geminiAssistant.js';
 import { broadcastHubEvent } from './hubEvents.js';
+import { pcm16LeToFloat32, verifyVoiceprintFromSamples } from './voiceprint.js';
 
 const GEMINI_LIVE_WS_URL =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent';
@@ -17,6 +18,10 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
     const reqUrl = new URL(req.url || '/api/live-duplex', 'http://localhost');
     const isPreview = reqUrl.searchParams.get('preview') === '1';
     const isGrandkidMode = reqUrl.searchParams.get('grandkid') === '1';
+    let verifiedAdultName: string | null = null;
+    const pcmChunksForVerify: Buffer[] = [];
+    let pcmBytesCollected = 0;
+    let voiceprintChecked = false;
     const previewVoice = reqUrl.searchParams.get('voice') || '';
     const previewLocale = reqUrl.searchParams.get('locale') || '';
 
@@ -217,7 +222,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
             const { action, toolOutput } = await executeToolCall(fc.name, fc.args || {}, {
               apiKey,
               model: isTurnBased ? 'gemini-live-1' : 'gemini-live-duplex-1',
-              grandkidMode: isGrandkidMode,
+              grandkidMode: isGrandkidMode && !verifiedAdultName,
             });
             if (action) {
               broadcastHubEvent({ type: 'assistant_action', actions: [action] });
@@ -289,6 +294,35 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
       try {
         const msg = JSON.parse(raw.toString());
         if (msg?.type === 'audio' && msg.data && upstreamWs.readyState === WebSocket.OPEN) {
+          if (isGrandkidMode && !voiceprintChecked) {
+            const chunk = Buffer.from(String(msg.data), 'base64');
+            pcmChunksForVerify.push(chunk);
+            pcmBytesCollected += chunk.length;
+            // Once we have ~2.2 seconds of 16kHz 16-bit PCM (~70KB), verify against enrolled adult voiceprints
+            if (pcmBytesCollected >= 70400) {
+              voiceprintChecked = true;
+              try {
+                const samples = pcm16LeToFloat32(Buffer.concat(pcmChunksForVerify));
+                const match = verifyVoiceprintFromSamples(samples, 16000);
+                if (match.matched && match.name) {
+                  verifiedAdultName = match.name;
+                  if (clientWs.readyState === WebSocket.OPEN) {
+                    clientWs.send(
+                      JSON.stringify({
+                        type: 'adult_voice_verified',
+                        name: match.name,
+                        score: match.score,
+                      })
+                    );
+                  }
+                }
+              } catch {
+                // Keep locked if audio wasn't clear enough
+              } finally {
+                pcmChunksForVerify.length = 0;
+              }
+            }
+          }
           upstreamWs.send(
             JSON.stringify({
               realtimeInput: {

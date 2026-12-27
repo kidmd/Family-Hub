@@ -17,6 +17,12 @@ import { pollEmailFrameOnce, sendThanksEmail } from '../services/emailFrame.js';
 import { getCompanionQrInfo } from '../services/network.js';
 import { expireStaleLiveBubbleHockeyGames, getSportsStatuses, invalidateSportsCache } from '../services/sports.js';
 import { broadcastHubEvent } from '../services/hubEvents.js';
+import {
+  deleteAdultVoiceprint,
+  enrollAdultVoiceprint,
+  listAdultVoiceprints,
+  verifyVoiceprintFromWavBase64,
+} from '../services/voiceprint.js';
 
 export const coreRouter = Router();
 
@@ -65,6 +71,38 @@ coreRouter.post('/grandkid/verify-pin', (req, res) => {
   const entered = String(req.body?.pin || '').trim();
   const expected = getSetting('grandkid_pin', '1234').trim() || '1234';
   res.json({ ok: entered.length > 0 && entered === expected });
+});
+
+// --- Adult Voiceprints (Local Speaker Verification for Grandkid Mode) ---
+coreRouter.get('/voiceprints', (_req, res) => {
+  res.json(listAdultVoiceprints());
+});
+
+coreRouter.post('/voiceprints', (req, res) => {
+  try {
+    const name = String(req.body?.name || '').trim();
+    const samples = Array.isArray(req.body?.samples) ? (req.body.samples as string[]) : [];
+    const created = enrollAdultVoiceprint(name, samples);
+    res.status(201).json(created);
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Voiceprint enrollment failed' });
+  }
+});
+
+coreRouter.delete('/voiceprints/:id', (req, res) => {
+  deleteAdultVoiceprint(Number(req.params.id));
+  res.json({ ok: true });
+});
+
+coreRouter.post('/voiceprints/verify', (req, res) => {
+  try {
+    const audioBase64 = String(req.body?.audioBase64 || '').trim();
+    if (!audioBase64) return res.status(400).json({ error: 'audioBase64 is required' });
+    const match = verifyVoiceprintFromWavBase64(audioBase64);
+    res.json(match);
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Voice verification failed' });
+  }
 });
 
 // --- Family Members ---

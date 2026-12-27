@@ -125,10 +125,12 @@ export const VoiceAssistantModal: React.FC<Props> = ({
   }, [messages, loading]);
 
   const [liveDuplexActive, setLiveDuplexActive] = useState(false);
+  const [verifiedAdultName, setVerifiedAdultName] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) {
       setLiveDuplexActive(false);
+      setVerifiedAdultName(null);
       return;
     }
     let cancelled = false;
@@ -148,6 +150,10 @@ export const VoiceAssistantModal: React.FC<Props> = ({
       if (cancelled) return;
       try {
         const msg = JSON.parse(evt.data);
+        if (msg.type === 'adult_voice_verified' && msg.name) {
+          setVerifiedAdultName(String(msg.name));
+          return;
+        }
         if (msg.type === 'fallback_standard' || msg.type === 'handoff_standard') {
           setLiveDuplexActive(false);
           ws?.close();
@@ -489,7 +495,13 @@ export const VoiceAssistantModal: React.FC<Props> = ({
                 {displayName ? `Ask ${displayName}` : 'Family Voice & Gemini Assistant'}
               </h3>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {geminiConfigured ? '✨ Powered by Google Gemini' : '⚡ Quick Local Mode (add Gemini API key in Settings for full AI)'}
+                {grandkidMode
+                  ? verifiedAdultName
+                    ? `✅ Adult voice recognized: ${verifiedAdultName} (full commands unlocked)`
+                    : '🔒 Kids Q&A Mode — questions only (or speak with an enrolled adult voice)'
+                  : geminiConfigured
+                  ? '✨ Powered by Google Gemini'
+                  : '⚡ Quick Local Mode (add Gemini API key in Settings for full AI)'}
               </div>
             </div>
           </div>
