@@ -16,8 +16,16 @@
 ## Every-Time Startup Commands
 
 ### 0. Reconnect to the NAS Photo Folder (Do This First!)
-After a Windows reboot, reconnect the network share before starting anything else so all photos load fast:
-- Press **`Win + R`**, type `\\Pats_NAS\photography`, and press **Enter** *(or open it once in File Explorer).*
+After a Windows reboot or unplug/replug, reconnect the network share before starting anything else so all photos load fast:
+- **Best (one-time) fix:** Open **Control Panel → Credential Manager → Windows Credentials → Add a Windows credential** with:
+  - Internet or network address: `Pats_NAS`
+  - User name: `Pats_NAS\<your_nas_username>`
+  - Password: `<your_nas_password>`
+- **Quick reconnect anytime (clears stale "Multiple connections" sessions):**
+  ```powershell
+  net use * /delete /y; Start-Process "\\Pats_NAS\photography"
+  ```
+  *(Or open **Pats_NAS** once in File Explorer under Network / This PC.)*
 
 ### 1. Start the Family Hub Server
 
