@@ -19,6 +19,7 @@ import { FamilyMember, GoogleStatus, PhotoStatus, Settings } from '../types';
 import {
   getSavedVoiceName,
   setSavedVoiceName,
+  cancelHubSpeech,
   speakWithHubVoice,
 } from '../utils/speechVoice';
 
@@ -1057,6 +1058,56 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
           <button className="btn btn-gold" onClick={() => saveSettings()}>
             Save Gemini Settings
           </button>
+        </div>
+
+        {/* Penny's Backstory & Personality */}
+        <div
+          className="stack"
+          style={{
+            gap: 8,
+            paddingTop: 12,
+            borderTop: '1px solid var(--border)',
+          }}
+        >
+          <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <strong style={{ fontSize: 14 }}>📖 Penny’s Backstory &amp; Personality</strong>
+            <div className="row" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const text = (form.assistant_backstory || '').trim();
+                  if (text) void speakWithHubVoice(text, { force: true });
+                }}
+              >
+                🔊 Read Backstory Aloud
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => cancelHubSpeech()}
+              >
+                ⏹ Stop
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-gold"
+                onClick={() => saveSettings({ assistant_backstory: form.assistant_backstory || '' })}
+              >
+                Save Backstory
+              </button>
+            </div>
+          </div>
+          <textarea
+            className="textarea"
+            rows={5}
+            placeholder="Write Penny's backstory, personality, and fun family lore..."
+            value={form.assistant_backstory || ''}
+            onChange={(e) => setForm({ ...form, assistant_backstory: e.target.value })}
+          />
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            Penny uses this as her identity across both text and Gemini Live 1 — try asking her “Hey Penny, how did you end up on our computer?”
+          </div>
         </div>
 
         {/* Saved Family Memories (Long-Term Memory) */}

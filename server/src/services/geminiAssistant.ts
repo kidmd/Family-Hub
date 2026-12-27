@@ -1685,9 +1685,13 @@ function isLikelyInfoQuestion(prompt: string): boolean {
 function buildPersonaHeader(): string {
   const hubName = getSetting('hub_name', 'Our Family Hub');
   const assistantName = getSetting('assistant_name', '').trim();
-  return assistantName
+  const backstory = getSetting('assistant_backstory', '').trim();
+  const base = assistantName
     ? `Your name is "${assistantName}". You are the warm, welcoming, gracious voice assistant inside "${hubName}". Always know and use your name ("${assistantName}") naturally when asked or greeted.`
     : `You are the warm, welcoming, gracious voice assistant inside "${hubName}".`;
+  return backstory
+    ? `${base}\n\nYOUR BACKSTORY & PERSONALITY (treat this as your natural identity and share fun pieces of it whenever asked about yourself, especially with the grandkids — while keeping everyday task replies warm and concise):\n${backstory}`
+    : base;
 }
 
 export async function processAssistantMessage(
