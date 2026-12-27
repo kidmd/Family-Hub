@@ -22,7 +22,9 @@ familyRouter.post('/todos', (req, res) => {
   const info = db
     .prepare('INSERT INTO todos (member_id, title, due_date, priority) VALUES (?, ?, ?, ?)')
     .run(member_id ? Number(member_id) : null, title.trim(), due_date || null, priority);
-  res.status(201).json(db.prepare('SELECT * FROM todos WHERE id = ?').get(info.lastInsertRowid));
+  const created = db.prepare('SELECT * FROM todos WHERE id = ?').get(info.lastInsertRowid);
+  broadcastHubEvent({ type: 'todos_update' });
+  res.status(201).json(created);
 });
 
 familyRouter.put('/todos/:id', (req, res) => {
@@ -45,11 +47,14 @@ familyRouter.put('/todos/:id', (req, res) => {
     priority ?? null,
     id
   );
-  res.json(db.prepare('SELECT * FROM todos WHERE id = ?').get(id));
+  const updated = db.prepare('SELECT * FROM todos WHERE id = ?').get(id);
+  broadcastHubEvent({ type: 'todos_update' });
+  res.json(updated);
 });
 
 familyRouter.delete('/todos/:id', (req, res) => {
   db.prepare('DELETE FROM todos WHERE id = ?').run(Number(req.params.id));
+  broadcastHubEvent({ type: 'todos_update' });
   res.json({ ok: true });
 });
 

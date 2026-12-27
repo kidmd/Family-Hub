@@ -309,6 +309,8 @@ export const App: React.FC = () => {
             }
           } else if (msg.type === 'timer_update') {
             api.get<TimerItem[]>('/api/timers').then(setTimers).catch(() => {});
+          } else if (msg.type === 'todos_update') {
+            api.get<TodoItem[]>('/api/todos').then(setTodos).catch(() => {});
           } else if (msg.type === 'sports_update') {
             refreshSports();
           } else if (msg.type === 'photos_update') {
