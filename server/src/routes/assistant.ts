@@ -335,7 +335,7 @@ assistantRouter.post('/assistant/tts', async (req, res) => {
         voice: voiceSpec,
         audioConfig: { audioEncoding: requestedEncoding, speakingRate: 1.0 },
       }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(30000),
     });
 
     if (!ttsRes.ok) {
