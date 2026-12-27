@@ -54,15 +54,11 @@ function encodePcm16WavBase64(merged: Float32Array, nativeRate: number): { base6
  * Uses MediaRecorder + AudioContext.decodeAudioData so Chrome never drops audio due to
  * suspended ScriptProcessorNode or loopback echo-cancellation.
  */
-export async function recordPcm16WavBase64(durationMs = 3500): Promise<string> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      channelCount: 1,
-      echoCancellation: false,
-      noiseSuppression: true,
-      autoGainControl: true,
-    },
-  });
+export async function recordPcm16WavBase64(durationMs = 3500, deviceId?: string): Promise<{ base64: string; peak: number }> {
+  const audioConstraint: MediaTrackConstraints | boolean = deviceId
+    ? { deviceId: { exact: deviceId } }
+    : true;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
 
   const AudioCtx =
     window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -94,12 +90,19 @@ export async function recordPcm16WavBase64(durationMs = 3500): Promise<string> {
       const ctx = new AudioCtx();
       try {
         const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
-        const channel = decoded.getChannelData(0);
+        // Mix all channels to mono so 2-channel USB speakerphones (e.g. Anker PowerConf) never drop audio
+        const numCh = decoded.numberOfChannels || 1;
+        const len = decoded.length;
+        const channel = new Float32Array(len);
+        for (let ch = 0; ch < numCh; ch++) {
+          const data = decoded.getChannelData(ch);
+          for (let i = 0; i < len; i++) channel[i] += data[i] / numCh;
+        }
         const { base64, peak } = encodePcm16WavBase64(channel, decoded.sampleRate);
         if (peak < 0.0005) {
-          throw new Error('No microphone signal detected — check Chrome mic permission & input device.');
+          throw new Error('No microphone signal detected — try selecting Anker PowerConf S330 in the Mic dropdown.');
         }
-        return base64;
+        return { base64, peak };
       } finally {
         await ctx.close().catch(() => {});
       }
@@ -140,9 +143,9 @@ export async function recordPcm16WavBase64(durationMs = 3500): Promise<string> {
 
     const { base64, peak } = encodePcm16WavBase64(merged, nativeRate);
     if (peak < 0.0005) {
-      throw new Error('No microphone signal detected — check Chrome mic permission & input device.');
+      throw new Error('No microphone signal detected — try selecting Anker PowerConf S330 in the Mic dropdown.');
     }
-    return base64;
+    return { base64, peak };
   } finally {
     stream.getTracks().forEach((t) => t.stop());
   }

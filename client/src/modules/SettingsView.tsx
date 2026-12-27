@@ -54,6 +54,28 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
   const [vpRecording, setVpRecording] = useState(false);
   const [vpTesting, setVpTesting] = useState(false);
   const [vpStatus, setVpStatus] = useState('');
+  const [micDevices, setMicDevices] = useState<{ deviceId: string; label: string }[]>([]);
+  const [selectedMicId, setSelectedMicId] = useState('');
+
+  const refreshMicDevices = async () => {
+    try {
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devs
+        .filter((d) => d.kind === 'audioinput')
+        .map((d, idx) => ({
+          deviceId: d.deviceId,
+          label: d.label || `Microphone ${idx + 1}`,
+        }));
+      setMicDevices(inputs);
+      if (!selectedMicId && inputs.length > 0) {
+        const anker = inputs.find((d) => /anker|powerconf/i.test(d.label));
+        setSelectedMicId(anker ? anker.deviceId : inputs[0].deviceId);
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   const VP_PROMPTS = [
     '“Please add milk, strawberries, and eggs to the Hy-Vee grocery list.”',
@@ -74,6 +96,7 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
 
   useEffect(() => {
     loadVoiceprints();
+    refreshMicDevices();
   }, []);
 
   // Family member add form
@@ -494,6 +517,25 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
               </div>
             )}
 
+            {/* Microphone Selector */}
+            {micDevices.length > 0 && (
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>Mic:</span>
+                <select
+                  className="select"
+                  style={{ flex: 1, minWidth: 200, minHeight: 34, fontSize: 12 }}
+                  value={selectedMicId}
+                  onChange={(e) => setSelectedMicId(e.target.value)}
+                >
+                  {micDevices.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {/* Enroll New Adult */}
             <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
               <input
@@ -511,10 +553,14 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                   setVpRecording(true);
                   setVpStatus(`🎙️ Recording sample ${vpSamples.length + 1} of 3 — speak now (3.5s)...`);
                   try {
-                    const b64 = await recordPcm16WavBase64(3500);
-                    setVpSamples((prev) => [...prev, b64]);
-                    setVpStatus(`✅ Captured sample ${vpSamples.length + 1} of 3!`);
+                    const { base64, peak } = await recordPcm16WavBase64(3500, selectedMicId || undefined);
+                    refreshMicDevices();
+                    setVpSamples((prev) => [...prev, base64]);
+                    setVpStatus(
+                      `✅ Captured sample ${vpSamples.length + 1} of 3! (mic level ${Math.min(100, Math.round(peak * 100))}%)`
+                    );
                   } catch (err) {
+                    refreshMicDevices();
                     setVpStatus(err instanceof Error ? err.message : 'Microphone recording failed');
                   } finally {
                     setVpRecording(false);
@@ -568,13 +614,13 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                     setVpTesting(true);
                     setVpStatus('🎙️ Speak a sentence for 3.5 seconds to test...');
                     try {
-                      const b64 = await recordPcm16WavBase64(3500);
+                      const { base64 } = await recordPcm16WavBase64(3500, selectedMicId || undefined);
                       const res = await api.post<{
                         matched: boolean;
                         name: string | null;
                         score: number;
                         threshold: number;
-                      }>('/api/voiceprints/verify', { audioBase64: b64 });
+                      }>('/api/voiceprints/verify', { audioBase64: base64 });
                       setVpStatus(
                         res.matched
                           ? `✅ Matched adult: ${res.name} (score ${Math.round(res.score * 100)}%, threshold ${Math.round(res.threshold * 100)}%)`
