@@ -41,6 +41,8 @@ cd /d C:\Users\Kiddi\Desktop\Family-Hub\pi-wakeword && .venv\Scripts\python.exe 
 
 ### 3. Start Chrome in Kiosk Mode
 
+> **Important:** Open a **new PowerShell window or tab** (`+`) before running the Chrome command — the first PowerShell window must stay open running `wakeword_service.py` (pressing `Ctrl + C` there stops Hey Penny). You can also press **`Win + R`** and paste the CMD version directly.
+
 **PowerShell:**
 ```powershell
 & "C:\Program Files\Google\Chrome\Application\chrome.exe" --user-data-dir="C:\Users\Kiddi\Desktop\Family-Hub\data\chrome-kiosk" --kiosk --no-first-run --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
