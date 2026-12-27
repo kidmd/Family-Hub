@@ -1100,7 +1100,8 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
           </div>
           <textarea
             className="textarea"
-            rows={5}
+            data-no-touch-keyboard="true"
+            rows={6}
             placeholder="Write Penny's backstory, personality, and fun family lore..."
             value={form.assistant_backstory || ''}
             onChange={(e) => setForm({ ...form, assistant_backstory: e.target.value })}

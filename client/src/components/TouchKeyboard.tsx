@@ -115,7 +115,7 @@ export const TouchKeyboard: React.FC = () => {
       if (!isDesktopKiosk()) return;
       const el = e.target;
       if (el instanceof HTMLTextAreaElement) {
-        if (el.readOnly || el.disabled) return;
+        if (el.readOnly || el.disabled || el.dataset.noTouchKeyboard === 'true') return;
         setTarget(el);
         setMirror(readMirrorState(el));
         setShift(el.value.length === 0);
