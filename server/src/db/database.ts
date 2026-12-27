@@ -293,6 +293,23 @@ export function initDatabase() {
     // column already exists
   }
 
+  // Safe schema migration for soft-archive & 7-day auto-unpin on doodles
+  try {
+    db.exec('ALTER TABLE doodles ADD COLUMN pinned_at TEXT');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.exec('ALTER TABLE doodles ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.exec('UPDATE doodles SET pinned_at = created_at WHERE pinned = 1 AND pinned_at IS NULL');
+  } catch {
+    // ignore
+  }
+
   try {
     db.exec("ALTER TABLE recipes ADD COLUMN steps_json TEXT NOT NULL DEFAULT '[]'");
   } catch {

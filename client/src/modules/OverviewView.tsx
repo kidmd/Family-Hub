@@ -76,7 +76,15 @@ export const OverviewView: React.FC<Props> = ({
   const todayEvents = sortEventsDadCallFirst(events.filter((e) => e.start_time.slice(0, 10) === today));
   const tonightMeal = meals.find((m) => m.date === today);
   const openTodos = todos.filter((t) => !t.completed).slice(0, 6);
-  const pinnedDoodles = doodles.filter((d) => d.pinned);
+  const pinnedDoodles = doodles
+    .filter((d) => Boolean(d.pinned) && !d.archived)
+    .sort((a, b) => {
+      const aMs = new Date((a.pinned_at || a.created_at || '').replace(' ', 'T') + (a.pinned_at?.includes('Z') ? '' : 'Z')).getTime() || 0;
+      const bMs = new Date((b.pinned_at || b.created_at || '').replace(' ', 'T') + (b.pinned_at?.includes('Z') ? '' : 'Z')).getTime() || 0;
+      return bMs - aMs || b.id - a.id;
+    });
+  const featuredDoodles = pinnedDoodles.slice(0, 3);
+  const thumbnailDoodles = pinnedDoodles.slice(3);
   const activeTrip = disney?.activeTrip;
 
   const memberColor = (id: number | null) => members.find((m) => m.id === id)?.color || '#2563EB';
@@ -427,8 +435,25 @@ export const OverviewView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Main 3-Column Overview */}
-      <div className="grid-3">
+      {/* Main Overview: Left 2 cols (Schedule + Dinner/To-Dos over Sports) | Right col (Bulletin + Doodles) */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 2fr) minmax(0, 1fr)',
+          gap: isMobile ? 14 : 18,
+          alignItems: 'start',
+        }}
+      >
+        {/* Left Area (Columns 1 & 2) */}
+        <div className="stack">
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))',
+              gap: isMobile ? 14 : 18,
+              alignItems: 'start',
+            }}
+          >
         {/* Today's Agenda */}
         <div className="card stack">
           <div className="card-header" style={{ marginBottom: 0 }}>
@@ -525,8 +550,73 @@ export const OverviewView: React.FC<Props> = ({
             )}
           </div>
         </div>
+          </div>
 
-        {/* Family Bulletin */}
+          {/* Favorite Sports Teams Scoreboard (directly under Columns 1 & 2 on desktop/wall) */}
+          {!isMobile && sports.length > 0 && (
+            <div className="card stack">
+              <div className="card-header" style={{ marginBottom: 0 }}>
+                <h3 className="card-title">🏆 Reinsvold Sports & Game Day</h3>
+                <span className="badge">{sports.length} Teams Tracked</span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 10 }}>
+                {sports.map((team) => (
+                  <div
+                    key={team.id}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 14,
+                      background: team.statusType === 'live' ? 'var(--gold-soft)' : 'var(--bg)',
+                      border: team.statusType === 'live' ? '2px solid var(--gold)' : '1.5px solid var(--border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                    }}
+                  >
+                    <div className="row" style={{ justifyContent: 'space-between' }}>
+                      <div className="row" style={{ gap: 6 }}>
+                        {team.logo ? (
+                          <img src={team.logo} alt={team.shortName} style={{ width: 22, height: 22, objectFit: 'contain' }} />
+                        ) : (
+                          <span style={{ fontSize: 18 }}>{team.icon}</span>
+                        )}
+                        <strong style={{ fontSize: 14 }}>{team.shortName}</strong>
+                      </div>
+                      {team.statusType === 'live' ? (
+                        <span className="badge" style={{ background: '#c53030', color: '#fff' }}>
+                          ● LIVE
+                        </span>
+                      ) : team.record ? (
+                        <span className="badge">{team.record}</span>
+                      ) : (
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>{team.sport}</span>
+                      )}
+                    </div>
+                    {team.liveLine && (
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#c53030' }}>● {team.liveLine}</div>
+                    )}
+                    {team.lastScore && (
+                      <div style={{ fontSize: 12.5 }}>
+                        <span style={{ color: 'var(--text-muted)', fontWeight: 700 }}>Last: </span>
+                        <strong>{team.lastScore}</strong>
+                        {team.lastDetail ? <span style={{ color: 'var(--text-muted)' }}> ({team.lastDetail})</span> : null}
+                      </div>
+                    )}
+                    {team.nextGame && (
+                      <div style={{ fontSize: 12.5 }}>
+                        <span style={{ color: 'var(--text-muted)', fontWeight: 700 }}>Next: </span>
+                        <strong>{team.nextGame}</strong>
+                        {team.nextDetail ? <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{team.nextDetail}</div> : null}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Family Bulletin & Pinned Doodles (Right Column) */}
         <div className="stack">
           <div className="card stack">
             <div className="card-header" style={{ marginBottom: 0 }}>
@@ -586,9 +676,9 @@ export const OverviewView: React.FC<Props> = ({
               </div>
             ))}
 
-            {!isMobile && pinnedDoodles.length > 0 && (
+            {!isMobile && featuredDoodles.length > 0 && (
               <div className="stack" style={{ gap: 8 }}>
-                {pinnedDoodles.map((d) => (
+                {featuredDoodles.map((d) => (
                   <div
                     key={d.id}
                     style={{
@@ -616,72 +706,57 @@ export const OverviewView: React.FC<Props> = ({
                 ))}
               </div>
             )}
+
+            {!isMobile && thumbnailDoodles.length > 0 && (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: 8,
+                }}
+              >
+                {thumbnailDoodles.map((d) => (
+                  <div
+                    key={d.id}
+                    style={{
+                      borderRadius: 10,
+                      overflow: 'hidden',
+                      border: '1px solid var(--border)',
+                      background: '#fff',
+                      cursor: 'pointer',
+                    }}
+                    onClick={() => onNavigate('draw')}
+                    title={`${d.title}${d.author ? ` — ${d.author}` : ''}`}
+                  >
+                    <img
+                      src={
+                        d.filename.startsWith('data:')
+                          ? d.filename
+                          : `/doodles/${d.filename}${d.version ? `?v=${d.version}` : ''}`
+                      }
+                      alt={d.title}
+                      style={{ width: '100%', aspectRatio: '5 / 3', objectFit: 'cover', display: 'block' }}
+                    />
+                    <div
+                      style={{
+                        padding: '4px 6px',
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        color: '#182036',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {d.title}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
-
-      {/* Favorite Sports Teams Scoreboard (desktop/wall) */}
-      {!isMobile && sports.length > 0 && (
-        <div className="card stack">
-          <div className="card-header" style={{ marginBottom: 0 }}>
-            <h3 className="card-title">🏆 Reinsvold Sports & Game Day</h3>
-            <span className="badge">{sports.length} Teams Tracked</span>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10 }}>
-            {sports.map((team) => (
-              <div
-                key={team.id}
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 14,
-                  background: team.statusType === 'live' ? 'var(--gold-soft)' : 'var(--bg)',
-                  border: team.statusType === 'live' ? '2px solid var(--gold)' : '1.5px solid var(--border)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                }}
-              >
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <div className="row" style={{ gap: 6 }}>
-                    {team.logo ? (
-                      <img src={team.logo} alt={team.shortName} style={{ width: 22, height: 22, objectFit: 'contain' }} />
-                    ) : (
-                      <span style={{ fontSize: 18 }}>{team.icon}</span>
-                    )}
-                    <strong style={{ fontSize: 14 }}>{team.shortName}</strong>
-                  </div>
-                  {team.statusType === 'live' ? (
-                    <span className="badge" style={{ background: '#c53030', color: '#fff' }}>
-                      ● LIVE
-                    </span>
-                  ) : team.record ? (
-                    <span className="badge">{team.record}</span>
-                  ) : (
-                    <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700 }}>{team.sport}</span>
-                  )}
-                </div>
-                {team.liveLine && (
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#c53030' }}>● {team.liveLine}</div>
-                )}
-                {team.lastScore && (
-                  <div style={{ fontSize: 12.5 }}>
-                    <span style={{ color: 'var(--text-muted)', fontWeight: 700 }}>Last: </span>
-                    <strong>{team.lastScore}</strong>
-                    {team.lastDetail ? <span style={{ color: 'var(--text-muted)' }}> ({team.lastDetail})</span> : null}
-                  </div>
-                )}
-                {team.nextGame && (
-                  <div style={{ fontSize: 12.5 }}>
-                    <span style={{ color: 'var(--text-muted)', fontWeight: 700 }}>Next: </span>
-                    <strong>{team.nextGame}</strong>
-                    {team.nextDetail ? <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{team.nextDetail}</div> : null}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Detailed Weather Day Modal */}
       {selectedWeatherDay && weather && (

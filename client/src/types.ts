@@ -141,6 +141,8 @@ export interface Doodle {
   filename: string;
   pinned: number;
   created_at: string;
+  pinned_at?: string | null;
+  archived?: number;
   version?: number;
 }
 

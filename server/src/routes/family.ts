@@ -547,7 +547,20 @@ function withDoodleVersion(row: { id: number; filename: string; [key: string]: u
 }
 
 familyRouter.get('/doodles', (_req, res) => {
-  const rows = db.prepare('SELECT * FROM doodles ORDER BY pinned DESC, id DESC').all() as {
+  // Automatically unpin active doodles whose last pin/edit is older than 7 days (never deletes them)
+  db.prepare(
+    `UPDATE doodles
+     SET pinned = 0
+     WHERE pinned = 1
+       AND archived = 0
+       AND datetime(COALESCE(pinned_at, created_at)) <= datetime('now', '-7 days')`
+  ).run();
+
+  const rows = db
+    .prepare(
+      'SELECT * FROM doodles ORDER BY archived ASC, pinned DESC, COALESCE(pinned_at, created_at) DESC, id DESC'
+    )
+    .all() as {
     id: number;
     filename: string;
     [key: string]: unknown;
@@ -565,9 +578,13 @@ familyRouter.post('/doodles', (req, res) => {
   const fullPath = path.join(doodlesDir, filename);
   fs.writeFileSync(fullPath, Buffer.from(base64, 'base64'));
 
+  const isPinned = pinned ? 1 : 0;
   const info = db
-    .prepare('INSERT INTO doodles (title, author, filename, pinned) VALUES (?, ?, ?, ?)')
-    .run(title.trim() || 'Family Doodle', author.trim(), filename, pinned ? 1 : 0);
+    .prepare(
+      `INSERT INTO doodles (title, author, filename, pinned, pinned_at, archived)
+       VALUES (?, ?, ?, ?, CASE WHEN ? = 1 THEN datetime('now') ELSE NULL END, 0)`
+    )
+    .run(title.trim() || 'Family Doodle', author.trim(), filename, isPinned, isPinned);
 
   const created = db.prepare('SELECT * FROM doodles WHERE id = ?').get(info.lastInsertRowid) as {
     id: number;
@@ -580,11 +597,16 @@ familyRouter.post('/doodles', (req, res) => {
 
 familyRouter.put('/doodles/:id', (req, res) => {
   const id = Number(req.params.id);
-  const { pinned, title, author, dataUrl } = req.body;
-  const existing = db.prepare('SELECT filename FROM doodles WHERE id = ?').get(id) as { filename: string } | undefined;
+  const { pinned, archived, title, author, dataUrl } = req.body;
+  const existing = db.prepare('SELECT filename, pinned FROM doodles WHERE id = ?').get(id) as
+    | { filename: string; pinned: number }
+    | undefined;
   if (!existing) return res.status(404).json({ error: 'Doodle not found' });
 
-  if (dataUrl && typeof dataUrl === 'string' && dataUrl.startsWith('data:image/png;base64,')) {
+  const hasNewImage = Boolean(
+    dataUrl && typeof dataUrl === 'string' && dataUrl.startsWith('data:image/png;base64,')
+  );
+  if (hasNewImage) {
     const currentPath = path.join(doodlesDir, existing.filename);
     const archivedDir = path.join(doodlesDir, '.archived');
     if (!fs.existsSync(archivedDir)) {
@@ -600,14 +622,25 @@ familyRouter.put('/doodles/:id', (req, res) => {
     fs.writeFileSync(currentPath, Buffer.from(base64, 'base64'));
   }
 
+  const nextArchived = archived !== undefined ? (archived ? 1 : 0) : null;
+  const nextPinned =
+    nextArchived === 1 ? 0 : pinned !== undefined ? (pinned ? 1 : 0) : null;
+  const nextPinnedAfterUpdate = nextPinned === null ? existing.pinned === 1 : (nextPinned as number) === 1;
+  const shouldResetPinnedAt =
+    nextArchived !== 1 && (nextPinned === 1 || (hasNewImage && nextPinnedAfterUpdate));
+
   db.prepare(
     `UPDATE doodles
      SET pinned = COALESCE(?, pinned),
+         archived = COALESCE(?, archived),
+         pinned_at = CASE WHEN ? = 1 THEN datetime('now') ELSE pinned_at END,
          title = COALESCE(?, title),
          author = COALESCE(?, author)
      WHERE id = ?`
   ).run(
-    pinned !== undefined ? (pinned ? 1 : 0) : null,
+    nextPinned,
+    nextArchived,
+    shouldResetPinnedAt ? 1 : 0,
     title !== undefined ? String(title).trim() || 'Family Doodle' : null,
     author !== undefined ? String(author).trim() : null,
     id
@@ -623,19 +656,8 @@ familyRouter.put('/doodles/:id', (req, res) => {
 
 familyRouter.delete('/doodles/:id', (req, res) => {
   const id = Number(req.params.id);
-  const existing = db.prepare('SELECT filename FROM doodles WHERE id = ?').get(id) as { filename: string } | undefined;
-  if (existing) {
-    const srcPath = path.join(doodlesDir, existing.filename);
-    const archivedDir = path.join(doodlesDir, '.archived');
-    if (!fs.existsSync(archivedDir)) {
-      fs.mkdirSync(archivedDir, { recursive: true });
-    }
-    if (fs.existsSync(srcPath)) {
-      const destPath = path.join(archivedDir, existing.filename);
-      fs.renameSync(srcPath, destPath);
-    }
-  }
-  db.prepare('DELETE FROM doodles WHERE id = ?').run(id);
+  // Soft-archive: keep the DB row and PNG file intact so it stays viewable/restorable in the Archived folder
+  db.prepare('UPDATE doodles SET archived = 1, pinned = 0 WHERE id = ?').run(id);
   broadcastHubEvent({ type: 'doodles_update' });
   res.json({ ok: true, archived: true });
 });

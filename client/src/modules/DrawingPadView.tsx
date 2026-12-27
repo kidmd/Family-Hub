@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Eraser, Pencil, Pin, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Eraser, Pencil, Pin, RotateCcw, Save } from 'lucide-react';
 import { api } from '../api';
 import { Doodle } from '../types';
 
@@ -38,7 +38,22 @@ export const DrawingPadView: React.FC<Props> = ({ doodles, onRefresh }) => {
   const [author, setAuthor] = useState('');
   const [pinToHome, setPinToHome] = useState(true);
   const [editingDoodleId, setEditingDoodleId] = useState<number | null>(null);
+  const [galleryTab, setGalleryTab] = useState<'active' | 'archived'>('active');
   const [savedMsg, setSavedMsg] = useState('');
+
+  const activeDoodles = doodles.filter((d) => !d.archived);
+  const archivedDoodles = doodles.filter((d) => Boolean(d.archived));
+  const visibleDoodles = galleryTab === 'archived' ? archivedDoodles : activeDoodles;
+
+  const daysLeftOnHome = (d: Doodle): number | null => {
+    if (!d.pinned || d.archived) return null;
+    const raw = d.pinned_at || d.created_at;
+    if (!raw) return null;
+    const ms = new Date(raw.includes('T') ? raw : raw.replace(' ', 'T') + 'Z').getTime();
+    if (!Number.isFinite(ms)) return null;
+    const elapsedDays = (Date.now() - ms) / (1000 * 60 * 60 * 24);
+    return Math.max(1, Math.ceil(7 - elapsedDays));
+  };
 
   const initWhiteCanvas = () => {
     const canvas = canvasRef.current;
@@ -286,90 +301,140 @@ export const DrawingPadView: React.FC<Props> = ({ doodles, onRefresh }) => {
 
       {/* Saved Family Doodle Gallery */}
       <div className="card stack" style={{ overflowY: 'auto', height: '100%', minHeight: 0, padding: 14 }}>
-        <h3 className="card-title">🎨 Family Gallery ({doodles.length})</h3>
-        {doodles.length === 0 ? (
+        <div className="stack" style={{ gap: 8, flexShrink: 0 }}>
+          <h3 className="card-title">🎨 Family Gallery</h3>
+          <div className="row" style={{ gap: 6 }}>
+            <button
+              type="button"
+              className={`pill ${galleryTab === 'active' ? 'active' : ''}`}
+              style={{ flex: 1, justifyContent: 'center', fontSize: 12, padding: '6px 8px' }}
+              onClick={() => setGalleryTab('active')}
+            >
+              Active ({activeDoodles.length})
+            </button>
+            <button
+              type="button"
+              className={`pill ${galleryTab === 'archived' ? 'active' : ''}`}
+              style={{ flex: 1, justifyContent: 'center', fontSize: 12, padding: '6px 8px' }}
+              onClick={() => setGalleryTab('archived')}
+            >
+              <Archive size={13} /> Archived ({archivedDoodles.length})
+            </button>
+          </div>
+        </div>
+        {visibleDoodles.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', fontSize: 14 }}>
-            Draw something on the whiteboard and tap <strong>Save Doodle</strong> to keep it or pin it to the Home dashboard!
+            {galleryTab === 'archived'
+              ? 'No archived doodles yet. Archived drawings stay here safely and can be restored anytime!'
+              : <>Draw something on the whiteboard and tap <strong>Save Doodle</strong> to keep it or pin it to the Home dashboard!</>}
           </div>
         ) : (
-          doodles.map((d) => (
-            <div
-              key={d.id}
-              style={{
-                borderRadius: 14,
-                border:
-                  editingDoodleId === d.id
-                    ? '2.5px solid var(--navy)'
-                    : d.pinned
-                    ? '2px solid var(--gold)'
-                    : '1.5px solid var(--border)',
-                overflow: 'hidden',
-                background: '#fff',
-                flexShrink: 0,
-              }}
-            >
-              <img
-                src={
-                  d.filename.startsWith('data:')
-                    ? d.filename
-                    : `/doodles/${d.filename}${d.version ? `?v=${d.version}` : ''}`
-                }
-                alt={d.title}
-                onClick={() => loadDoodleForEdit(d)}
-                style={{ width: '100%', display: 'block', cursor: 'pointer' }}
-                title="Tap to edit this doodle"
-              />
+          visibleDoodles.map((d) => {
+            const left = daysLeftOnHome(d);
+            return (
               <div
-                className="stack"
+                key={d.id}
                 style={{
-                  gap: 6,
-                  padding: '8px 10px',
-                  background: 'var(--surface)',
+                  borderRadius: 14,
+                  border:
+                    editingDoodleId === d.id
+                      ? '2.5px solid var(--navy)'
+                      : d.pinned && !d.archived
+                      ? '2px solid var(--gold)'
+                      : '1.5px solid var(--border)',
+                  overflow: 'hidden',
+                  background: '#fff',
+                  flexShrink: 0,
+                  opacity: d.archived ? 0.92 : 1,
                 }}
               >
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 13 }}>{d.title}</div>
-                  {d.author && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>by {d.author}</div>}
-                </div>
-                <div className="row" style={{ gap: 6 }}>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    style={{ flex: 1, minHeight: 32, padding: '0 8px', fontSize: 12 }}
-                    title="Edit this doodle"
-                    onClick={() => loadDoodleForEdit(d)}
-                  >
-                    <Pencil size={13} /> Edit
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${d.pinned ? 'btn-gold' : ''}`}
-                    style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
-                    title={d.pinned ? 'Unpin from Home' : 'Pin to Home'}
-                    onClick={async () => {
-                      await api.put(`/api/doodles/${d.id}`, { pinned: !d.pinned });
-                      onRefresh();
-                    }}
-                  >
-                    <Pin size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-danger"
-                    style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
-                    title="Remove from gallery (saved safely in hidden archive folder)"
-                    onClick={async () => {
-                      if (editingDoodleId === d.id) setEditingDoodleId(null);
-                      await api.del(`/api/doodles/${d.id}`);
-                      onRefresh();
-                    }}
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                <img
+                  src={
+                    d.filename.startsWith('data:')
+                      ? d.filename
+                      : `/doodles/${d.filename}${d.version ? `?v=${d.version}` : ''}`
+                  }
+                  alt={d.title}
+                  onClick={() => loadDoodleForEdit(d)}
+                  style={{ width: '100%', display: 'block', cursor: 'pointer' }}
+                  title="Tap to edit this doodle"
+                />
+                <div
+                  className="stack"
+                  style={{
+                    gap: 6,
+                    padding: '8px 10px',
+                    background: 'var(--surface)',
+                  }}
+                >
+                  <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>{d.title}</div>
+                      {d.author && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>by {d.author}</div>}
+                    </div>
+                    {left !== null && (
+                      <span className="badge" style={{ fontSize: 10, padding: '2px 6px', flexShrink: 0 }}>
+                        {left}d left
+                      </span>
+                    )}
+                  </div>
+                  <div className="row" style={{ gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ flex: 1, minHeight: 32, padding: '0 8px', fontSize: 12 }}
+                      title="Edit this doodle"
+                      onClick={() => loadDoodleForEdit(d)}
+                    >
+                      <Pencil size={13} /> Edit
+                    </button>
+                    {d.archived ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-gold"
+                        style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
+                        title="Restore back to Active gallery"
+                        onClick={async () => {
+                          await api.put(`/api/doodles/${d.id}`, { archived: false });
+                          onRefresh();
+                        }}
+                      >
+                        <ArchiveRestore size={13} /> Restore
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${d.pinned ? 'btn-gold' : ''}`}
+                          style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
+                          title={d.pinned ? 'Unpin from Home' : 'Pin to Home (7 days)'}
+                          onClick={async () => {
+                            await api.put(`/api/doodles/${d.id}`, { pinned: !d.pinned });
+                            onRefresh();
+                          }}
+                        >
+                          <Pin size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ minHeight: 32, padding: '0 10px', fontSize: 12 }}
+                          title="Move to Archived folder (never deleted)"
+                          onClick={async () => {
+                            if (editingDoodleId === d.id) setEditingDoodleId(null);
+                            await api.del(`/api/doodles/${d.id}`);
+                            onRefresh();
+                          }}
+                        >
+                          <Archive size={13} />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>
