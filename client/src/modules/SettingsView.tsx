@@ -57,7 +57,13 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
   const [vpTesting, setVpTesting] = useState(false);
   const [vpStatus, setVpStatus] = useState('');
   const [micDevices, setMicDevices] = useState<{ deviceId: string; label: string }[]>([]);
-  const [selectedMicId, setSelectedMicId] = useState('');
+  const [selectedMicId, setSelectedMicId] = useState(() => {
+    try {
+      return localStorage.getItem('hub_mic_device_id') || '';
+    } catch {
+      return '';
+    }
+  });
 
   const refreshMicDevices = async () => {
     try {
@@ -72,7 +78,13 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
       setMicDevices(inputs);
       if (!selectedMicId && inputs.length > 0) {
         const anker = inputs.find((d) => /anker|powerconf/i.test(d.label));
-        setSelectedMicId(anker ? anker.deviceId : inputs[0].deviceId);
+        const chosen = anker ? anker.deviceId : inputs[0].deviceId;
+        setSelectedMicId(chosen);
+        try {
+          localStorage.setItem('hub_mic_device_id', chosen);
+        } catch {
+          // ignore
+        }
       }
     } catch {
       // ignore
@@ -566,7 +578,14 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                   className="select"
                   style={{ flex: 1, minWidth: 200, minHeight: 34, fontSize: 12 }}
                   value={selectedMicId}
-                  onChange={(e) => setSelectedMicId(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedMicId(e.target.value);
+                    try {
+                      localStorage.setItem('hub_mic_device_id', e.target.value);
+                    } catch {
+                      // ignore
+                    }
+                  }}
                 >
                   {micDevices.map((d) => (
                     <option key={d.deviceId} value={d.deviceId}>

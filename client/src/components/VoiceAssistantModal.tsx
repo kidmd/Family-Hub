@@ -181,8 +181,22 @@ export const VoiceAssistantModal: React.FC<Props> = ({
           setLiveDuplexActive(true);
           cancelHubSpeech();
           onListeningChange?.(true);
+          let preferredMicId = '';
+          try {
+            preferredMicId = localStorage.getItem('hub_mic_device_id') || '';
+            if (!preferredMicId && navigator.mediaDevices?.enumerateDevices) {
+              const devs = await navigator.mediaDevices.enumerateDevices();
+              const anker = devs.find(
+                (d) => d.kind === 'audioinput' && /anker|powerconf/i.test(d.label || '')
+              );
+              if (anker?.deviceId) preferredMicId = anker.deviceId;
+            }
+          } catch {
+            // fallback to default mic
+          }
           stream = await navigator.mediaDevices.getUserMedia({
             audio: {
+              ...(preferredMicId ? { deviceId: { ideal: preferredMicId } } : {}),
               echoCancellation: true,
               noiseSuppression: true,
               autoGainControl: true,
@@ -190,7 +204,9 @@ export const VoiceAssistantModal: React.FC<Props> = ({
             },
           });
           audioCtx = new AudioContext({ sampleRate: 16000 });
+          if (audioCtx.state === 'suspended') await audioCtx.resume();
           playCtx = new AudioContext();
+          if (playCtx.state === 'suspended') await playCtx.resume();
           const src = audioCtx.createMediaStreamSource(stream);
           processor = audioCtx.createScriptProcessor(2048, 1, 1);
           processor.onaudioprocess = (e) => {
