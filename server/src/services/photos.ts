@@ -1183,22 +1183,27 @@ async function analyzePhotoLuminance(sourcePath: string): Promise<LumaAnalysis |
  * needs no sharp re-encoding such as uploaded/shared/cache JPEGs, GIFs, or videos).
  */
 export function peekCachedEnhancedPhotoPath(id: string, targetDateKey?: string): string | null {
+  if (id.startsWith('shared:') || id.startsWith('local:') || id.startsWith('cache:')) {
+    return resolveNasPhotoPath(id);
+  }
+
+  // Check local daily photo cache FIRST so cached photos still serve instantly when the NAS is offline/slow
+  const dateKey = targetDateKey || getTodayDateKey().dateKey;
+  const hashKey = crypto.createHash('sha1').update(id).digest('hex');
+  const cachedPath = path.join(PHOTO_CACHE_ROOT, dateKey, `${hashKey}.jpg`);
+  if (fs.existsSync(cachedPath)) {
+    return cachedPath;
+  }
+
   const sourcePath = resolveNasPhotoPath(id);
   if (!sourcePath) return null;
-
-  if (id.startsWith('shared:') || id.startsWith('local:') || id.startsWith('cache:')) {
-    return sourcePath;
-  }
 
   const ext = path.extname(sourcePath).toLowerCase();
   if (ext === '.gif' || VIDEO_EXTENSIONS.has(ext)) {
     return sourcePath;
   }
 
-  const dateKey = targetDateKey || getTodayDateKey().dateKey;
-  const hashKey = crypto.createHash('sha1').update(id).digest('hex');
-  const cachedPath = path.join(PHOTO_CACHE_ROOT, dateKey, `${hashKey}.jpg`);
-  return fs.existsSync(cachedPath) ? cachedPath : null;
+  return null;
 }
 
 /**
@@ -1207,19 +1212,12 @@ export function peekCachedEnhancedPhotoPath(id: string, targetDateKey?: string):
  * washed-out/overexposed, or flat/low-contrast photo. Originals on the NAS are never modified.
  */
 export async function getCachedEnhancedPhotoPath(id: string, targetDateKey?: string): Promise<string | null> {
-  const sourcePath = resolveNasPhotoPath(id);
-  if (!sourcePath) return null;
-
-  // Serve already-processed uploaded/shared/cached photos, animated GIFs, and videos untouched
+  // Serve already-processed uploaded/shared/cached photos untouched
   if (id.startsWith('shared:') || id.startsWith('local:') || id.startsWith('cache:')) {
-    return sourcePath;
+    return resolveNasPhotoPath(id);
   }
 
-  const ext = path.extname(sourcePath).toLowerCase();
-  if (ext === '.gif' || VIDEO_EXTENSIONS.has(ext)) {
-    return sourcePath;
-  }
-
+  // Check local daily photo cache FIRST so cached photos still serve instantly when the NAS is offline/slow
   const dateKey = targetDateKey || getTodayDateKey().dateKey;
   const dayDir = path.join(PHOTO_CACHE_ROOT, dateKey);
   const hashKey = crypto.createHash('sha1').update(id).digest('hex');
@@ -1227,6 +1225,14 @@ export async function getCachedEnhancedPhotoPath(id: string, targetDateKey?: str
 
   if (fs.existsSync(cachedPath)) {
     return cachedPath;
+  }
+
+  const sourcePath = resolveNasPhotoPath(id);
+  if (!sourcePath) return null;
+
+  const ext = path.extname(sourcePath).toLowerCase();
+  if (ext === '.gif' || VIDEO_EXTENSIONS.has(ext)) {
+    return sourcePath;
   }
 
   const existing = inFlightPhotoFixes.get(cachedPath);
