@@ -191,11 +191,26 @@ export function extractVoiceEmbedding(samples: Float32Array, sampleRate = 16000)
     throw new Error('Recording is too short — please speak for at least 1–2 seconds.');
   }
 
+  // Normalize amplitude so distant/quiet wall microphones extract clean MFCC & pitch features
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const a = Math.abs(samples[i]);
+    if (a > peak) peak = a;
+  }
+  if (peak < 0.0005) {
+    throw new Error('Microphone audio was silent — check that your mic is unmuted and try again.');
+  }
+  const gain = peak > 0 ? Math.min(25, 0.8 / peak) : 1;
+  const normSamples = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    normSamples[i] = Math.max(-1, Math.min(1, samples[i] * gain));
+  }
+
   // Pre-emphasis filter (0.97)
-  const pre = new Float64Array(samples.length);
-  pre[0] = samples[0];
-  for (let i = 1; i < samples.length; i++) {
-    pre[i] = samples[i] - 0.97 * samples[i - 1];
+  const pre = new Float64Array(normSamples.length);
+  pre[0] = normSamples[0];
+  for (let i = 1; i < normSamples.length; i++) {
+    pre[i] = normSamples[i] - 0.97 * normSamples[i - 1];
   }
 
   const frameLen = Math.round(sampleRate * 0.025); // 25ms
@@ -216,10 +231,10 @@ export function extractVoiceEmbedding(samples: Float32Array, sampleRate = 16000)
   // Compute frame RMS for adaptive VAD (keep voiced/speech frames only)
   const frameStarts: number[] = [];
   const frameRms: number[] = [];
-  for (let start = 0; start + frameLen <= samples.length; start += hopLen) {
+  for (let start = 0; start + frameLen <= normSamples.length; start += hopLen) {
     let sumSq = 0;
     for (let i = 0; i < frameLen; i++) {
-      const s = samples[start + i];
+      const s = normSamples[start + i];
       sumSq += s * s;
     }
     frameStarts.push(start);
@@ -228,7 +243,7 @@ export function extractVoiceEmbedding(samples: Float32Array, sampleRate = 16000)
 
   const sortedRms = [...frameRms].sort((a, b) => a - b);
   const p90 = sortedRms[Math.floor(sortedRms.length * 0.9)] || 0;
-  const rmsThresh = Math.max(0.008, p90 * 0.22);
+  const rmsThresh = Math.max(0.01, p90 * 0.16);
 
   const mfccFrames: number[][] = [];
   const logF0Values: number[] = [];
@@ -248,7 +263,7 @@ export function extractVoiceEmbedding(samples: Float32Array, sampleRate = 16000)
     im.fill(0);
     for (let i = 0; i < frameLen; i++) {
       re[i] = pre[start + i] * hamming[i];
-      rawFrame[i] = samples[start + i];
+      rawFrame[i] = normSamples[start + i];
     }
     fftRadix2(re, im);
 

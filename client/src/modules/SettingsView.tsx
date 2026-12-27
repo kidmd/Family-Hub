@@ -56,9 +56,9 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
   const [vpStatus, setVpStatus] = useState('');
 
   const VP_PROMPTS = [
-    '“Hey Penny, add milk and eggs to Hy-Vee.”',
-    '“Hey Penny, what is on our family calendar tomorrow?”',
-    '“Hey Penny, play our kitchen playlist on Sonos.”',
+    '“Please add milk, strawberries, and eggs to the Hy-Vee grocery list.”',
+    '“What is on our family calendar for tomorrow morning and afternoon?”',
+    '“Set a kitchen timer for ten minutes and check the weather forecast.”',
   ];
 
   const loadVoiceprints = async () => {
@@ -524,25 +524,40 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                 {vpRecording ? '🎙️ Listening...' : `🎙️ Record Sample (${vpSamples.length}/3)`}
               </button>
               {vpSamples.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  disabled={!vpName.trim() || vpRecording}
-                  onClick={async () => {
-                    setVpStatus('Saving voiceprint...');
-                    try {
-                      await api.post('/api/voiceprints', { name: vpName.trim(), samples: vpSamples });
-                      setVpName('');
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={!vpName.trim() || vpRecording}
+                    onClick={async () => {
+                      setVpStatus('Saving voiceprint...');
+                      try {
+                        await api.post('/api/voiceprints', { name: vpName.trim(), samples: vpSamples });
+                        setVpName('');
+                        setVpSamples([]);
+                        setVpStatus('✅ Adult voiceprint saved!');
+                        loadVoiceprints();
+                      } catch (err) {
+                        setVpStatus(
+                          `${err instanceof Error ? err.message : 'Failed to save voiceprint'} — tap Reset Samples to try again.`
+                        );
+                      }
+                    }}
+                  >
+                    Save Voiceprint
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={vpRecording}
+                    onClick={() => {
                       setVpSamples([]);
-                      setVpStatus('✅ Adult voiceprint saved!');
-                      loadVoiceprints();
-                    } catch (err) {
-                      setVpStatus(err instanceof Error ? err.message : 'Failed to save voiceprint');
-                    }
-                  }}
-                >
-                  Save Voiceprint
-                </button>
+                      setVpStatus('Samples cleared — ready to record again.');
+                    }}
+                  >
+                    ↺ Reset Samples
+                  </button>
+                </>
               )}
               {voiceprints.length > 0 && (
                 <button
