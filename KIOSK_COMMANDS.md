@@ -15,6 +15,10 @@
 
 ## Every-Time Startup Commands
 
+### 0. Reconnect to the NAS Photo Folder (Do This First!)
+After a Windows reboot, reconnect the network share before starting anything else so all photos load fast:
+- Press **`Win + R`**, type `\\Pats_NAS\photography`, and press **Enter** *(or open it once in File Explorer).*
+
 ### 1. Start the Family Hub Server
 
 **Background / hidden window (recommended for the N100):**
