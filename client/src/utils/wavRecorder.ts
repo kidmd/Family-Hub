@@ -1,46 +1,11 @@
 /**
- * Records a short mono 16kHz 16-bit PCM WAV clip from the browser microphone
- * and returns it as a base64 string (no data: prefix).
+ * Encodes mono Float32Array samples at `nativeRate` into a 16kHz 16-bit PCM WAV base64 string.
  */
-export async function recordPcm16WavBase64(durationMs = 3500): Promise<string> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      channelCount: 1,
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    },
-  });
-
-  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  const ctx = new AudioCtx();
-  const source = ctx.createMediaStreamSource(stream);
-  const processor = ctx.createScriptProcessor(4096, 1, 1);
-  const chunks: Float32Array[] = [];
-
-  processor.onaudioprocess = (e) => {
-    const input = e.inputBuffer.getChannelData(0);
-    chunks.push(new Float32Array(input));
-  };
-
-  source.connect(processor);
-  processor.connect(ctx.destination);
-
-  await new Promise((resolve) => setTimeout(resolve, durationMs));
-
-  processor.disconnect();
-  source.disconnect();
-  stream.getTracks().forEach((t) => t.stop());
-  const nativeRate = ctx.sampleRate || 48000;
-  await ctx.close().catch(() => {});
-
-  // Concatenate and downsample to 16000 Hz
-  const totalLen = chunks.reduce((sum, c) => sum + c.length, 0);
-  const merged = new Float32Array(totalLen);
-  let offset = 0;
-  for (const c of chunks) {
-    merged.set(c, offset);
-    offset += c.length;
+function encodePcm16WavBase64(merged: Float32Array, nativeRate: number): { base64: string; peak: number } {
+  let peak = 0;
+  for (let i = 0; i < merged.length; i++) {
+    const a = Math.abs(merged[i]);
+    if (a > peak) peak = a;
   }
 
   const targetRate = 16000;
@@ -53,7 +18,6 @@ export async function recordPcm16WavBase64(durationMs = 3500): Promise<string> {
     pcm16[i] = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
   }
 
-  // Encode standard 44-byte WAV header + PCM16 payload
   const dataSize = pcm16.byteLength;
   const buffer = new ArrayBuffer(44 + dataSize);
   const view = new DataView(buffer);
@@ -65,13 +29,13 @@ export async function recordPcm16WavBase64(durationMs = 3500): Promise<string> {
   view.setUint32(4, 36 + dataSize, true);
   writeStr(8, 'WAVE');
   writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true); // PCM chunk size
-  view.setUint16(20, 1, true); // PCM format
-  view.setUint16(22, 1, true); // mono
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
   view.setUint32(24, targetRate, true);
-  view.setUint32(28, targetRate * 2, true); // byte rate
-  view.setUint16(32, 2, true); // block align
-  view.setUint16(34, 16, true); // bits per sample
+  view.setUint32(28, targetRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
   writeStr(36, 'data');
   view.setUint32(40, dataSize, true);
 
@@ -82,5 +46,104 @@ export async function recordPcm16WavBase64(durationMs = 3500): Promise<string> {
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
-  return btoa(binary);
+  return { base64: btoa(binary), peak };
+}
+
+/**
+ * Records a short mono 16kHz 16-bit PCM WAV clip from the browser microphone.
+ * Uses MediaRecorder + AudioContext.decodeAudioData so Chrome never drops audio due to
+ * suspended ScriptProcessorNode or loopback echo-cancellation.
+ */
+export async function recordPcm16WavBase64(durationMs = 3500): Promise<string> {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      channelCount: 1,
+      echoCancellation: false,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  });
+
+  const AudioCtx =
+    window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+
+  try {
+    if (typeof MediaRecorder !== 'undefined') {
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const blobs: Blob[] = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) blobs.push(e.data);
+      };
+
+      const stopped = new Promise<void>((resolve) => {
+        recorder.onstop = () => resolve();
+      });
+
+      recorder.start(250);
+      await new Promise((resolve) => setTimeout(resolve, durationMs));
+      if (recorder.state !== 'inactive') recorder.stop();
+      await stopped;
+
+      const fullBlob = new Blob(blobs, { type: recorder.mimeType || 'audio/webm' });
+      const arrayBuf = await fullBlob.arrayBuffer();
+      const ctx = new AudioCtx();
+      try {
+        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+        const channel = decoded.getChannelData(0);
+        const { base64, peak } = encodePcm16WavBase64(channel, decoded.sampleRate);
+        if (peak < 0.0005) {
+          throw new Error('No microphone signal detected — check Chrome mic permission & input device.');
+        }
+        return base64;
+      } finally {
+        await ctx.close().catch(() => {});
+      }
+    }
+
+    // Fallback: ScriptProcessor with explicit ctx.resume() and muted GainNode
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') await ctx.resume();
+    const source = ctx.createMediaStreamSource(stream);
+    const processor = ctx.createScriptProcessor(4096, 1, 1);
+    const silentGain = ctx.createGain();
+    silentGain.gain.value = 0;
+    const chunks: Float32Array[] = [];
+
+    processor.onaudioprocess = (e) => {
+      chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    };
+
+    source.connect(processor);
+    processor.connect(silentGain);
+    silentGain.connect(ctx.destination);
+
+    await new Promise((resolve) => setTimeout(resolve, durationMs));
+
+    processor.disconnect();
+    source.disconnect();
+    silentGain.disconnect();
+    const nativeRate = ctx.sampleRate || 48000;
+    await ctx.close().catch(() => {});
+
+    const totalLen = chunks.reduce((sum, c) => sum + c.length, 0);
+    const merged = new Float32Array(totalLen);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.length;
+    }
+
+    const { base64, peak } = encodePcm16WavBase64(merged, nativeRate);
+    if (peak < 0.0005) {
+      throw new Error('No microphone signal detected — check Chrome mic permission & input device.');
+    }
+    return base64;
+  } finally {
+    stream.getTracks().forEach((t) => t.stop());
+  }
 }
