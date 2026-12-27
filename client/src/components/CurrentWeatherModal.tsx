@@ -143,6 +143,8 @@ export const CurrentWeatherModal: React.FC<Props> = ({ weather, fallbackLat, fal
             <iframe
               title="Live Weather Radar"
               src={radarUrl}
+              sandbox="allow-scripts allow-same-origin"
+              allow="fullscreen 'none'"
               style={{ width: '100%', height: '100%', border: 'none' }}
               loading="lazy"
             />
