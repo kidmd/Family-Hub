@@ -241,6 +241,7 @@ function decodeXml(s: string): string {
 }
 
 interface EspnEvent {
+  id?: string;
   date?: string;
   shortName?: string;
   competitions?: {
@@ -252,11 +253,54 @@ interface EspnEvent {
   }[];
 }
 
-function formatScoreLine(ev: EspnEvent): string {
+function readCompetitorScore(score: { displayValue?: string } | string | undefined): string {
+  if (typeof score === 'string') return score.trim();
+  return score?.displayValue !== undefined && score?.displayValue !== null ? String(score.displayValue).trim() : '';
+}
+
+function hasMissingScores(ev: EspnEvent): boolean {
+  const competitors = ev.competitions?.[0]?.competitors || [];
+  if (competitors.length === 0) return true;
+  return competitors.some((c) => readCompetitorScore(c.score) === '');
+}
+
+async function fetchLiveScoreboardEvent(espnPath: string, liveEv: EspnEvent): Promise<EspnEvent | null> {
+  try {
+    const scoreboardPath = espnPath.replace(/\/teams\/\d+$/, '/scoreboard');
+    if (scoreboardPath === espnPath) return null;
+    const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${scoreboardPath}`, {
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { events?: EspnEvent[] };
+    const events = json.events || [];
+    if (liveEv.id) {
+      const byId = events.find((e) => e.id === liveEv.id);
+      if (byId) return byId;
+    }
+    const targetAbbrs = (liveEv.competitions?.[0]?.competitors || [])
+      .map((c) => c.team?.abbreviation)
+      .filter(Boolean);
+    if (targetAbbrs.length === 2) {
+      return (
+        events.find((e) => {
+          const abbrs = (e.competitions?.[0]?.competitors || []).map((c) => c.team?.abbreviation);
+          return targetAbbrs.every((a) => abbrs.includes(a));
+        }) || null
+      );
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function formatScoreLine(ev: EspnEvent, isLive = false): string {
   const comp = ev.competitions?.[0];
   const parts = (comp?.competitors || []).map((c) => {
     const abbr = c.team?.abbreviation || '';
-    const sc = typeof c.score === 'string' ? c.score : c.score?.displayValue ?? '';
+    const raw = readCompetitorScore(c.score);
+    const sc = raw !== '' ? raw : isLive ? '0' : '';
     return `${abbr} ${sc}`.trim();
   });
   return parts.filter(Boolean).join(' – ') || ev.shortName || '';
@@ -313,8 +357,14 @@ async function fetchEspnTeam(cfg: EspnTeamConfig): Promise<SportsTeamStatus | nu
       return null;
     }
 
+    // ESPN's /schedule endpoint omits live scores while a game is in progress — fetch /scoreboard for real scores
+    if (liveEv && hasMissingScores(liveEv)) {
+      const sbEv = await fetchLiveScoreboardEvent(cfg.espnPath, liveEv);
+      if (sbEv) liveEv = sbEv;
+    }
+
     const liveLine = liveEv
-      ? `${formatScoreLine(liveEv)} (${liveEv.competitions?.[0]?.status?.type?.shortDetail || 'LIVE'})`
+      ? `${formatScoreLine(liveEv, true)} (${liveEv.competitions?.[0]?.status?.type?.shortDetail || 'LIVE'})`
       : undefined;
 
     const lastScore = lastRecentEv ? formatScoreLine(lastRecentEv.ev) : undefined;
