@@ -68,6 +68,12 @@ New-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\EdgeUI" -Name 
 Open **Settings → Bluetooth & devices → Touch** and turn **Off**:
 - **Three- and four-finger touch gestures**
 
+Or run this in PowerShell (no admin needed):
+```powershell
+New-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "TouchGestureSetting" -Value 0 -PropertyType DWord -Force
+```
+*(Reboot or sign out/in once for this to take effect.)*
+
 ### 3. Stop Steam & Microsoft Edge from Auto-Starting
 ```powershell
 Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "Steam","MicrosoftEdgeAutoLaunch_88206ED0D8EF4D6E61EF08249AB84089" -ErrorAction SilentlyContinue
