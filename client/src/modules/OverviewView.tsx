@@ -83,8 +83,8 @@ export const OverviewView: React.FC<Props> = ({
       const bMs = new Date((b.pinned_at || b.created_at || '').replace(' ', 'T') + (b.pinned_at?.includes('Z') ? '' : 'Z')).getTime() || 0;
       return bMs - aMs || b.id - a.id;
     });
-  const featuredDoodles = pinnedDoodles.slice(0, 3);
-  const thumbnailDoodles = pinnedDoodles.slice(3);
+  const featuredDoodles = pinnedDoodles.slice(0, 2);
+  const thumbnailDoodles = pinnedDoodles.slice(2);
   const activeTrip = disney?.activeTrip;
 
   const memberColor = (id: number | null) => members.find((m) => m.id === id)?.color || '#2563EB';
