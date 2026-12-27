@@ -7,6 +7,7 @@ import {
   getCachedEnhancedPhotoPath,
   getOnThisDaySnapshot,
   listNasPhotosAsync,
+  peekCachedEnhancedPhotoPath,
   resolveNasPhotoPath,
   runOnThisDayScan,
   saveUploadedPhoto,
@@ -178,11 +179,19 @@ coreRouter.get('/photos/on-this-day', (req, res) => {
   res.json(getOnThisDaySnapshot(force));
 });
 
-coreRouter.get('/photos/image/:id', async (req, res) => {
-  const filePath = (await getCachedEnhancedPhotoPath(req.params.id)) || resolveNasPhotoPath(req.params.id);
-  if (!filePath) return res.status(404).send('Photo not found');
-  res.setHeader('Cache-Control', 'public, max-age=86400');
-  res.sendFile(filePath);
+coreRouter.get('/photos/image/:id', (req, res) => {
+  const id = req.params.id;
+  const cachedPath = peekCachedEnhancedPhotoPath(id);
+  if (cachedPath) {
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.sendFile(cachedPath);
+  }
+  const sourcePath = resolveNasPhotoPath(id);
+  if (!sourcePath) return res.status(404).send('Photo not found');
+  // Serve the original immediately instead of blocking on sharp; warm the enhanced cache in background
+  getCachedEnhancedPhotoPath(id).catch(() => {});
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.sendFile(sourcePath);
 });
 
 coreRouter.post('/photos/upload', async (req, res) => {

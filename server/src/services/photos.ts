@@ -1179,6 +1179,29 @@ async function analyzePhotoLuminance(sourcePath: string): Promise<LumaAnalysis |
 }
 
 /**
+ * Fast, non-blocking check for an already-cached enhanced photo (or a file that
+ * needs no sharp re-encoding such as uploaded/shared/cache JPEGs, GIFs, or videos).
+ */
+export function peekCachedEnhancedPhotoPath(id: string, targetDateKey?: string): string | null {
+  const sourcePath = resolveNasPhotoPath(id);
+  if (!sourcePath) return null;
+
+  if (id.startsWith('shared:') || id.startsWith('local:') || id.startsWith('cache:')) {
+    return sourcePath;
+  }
+
+  const ext = path.extname(sourcePath).toLowerCase();
+  if (ext === '.gif' || VIDEO_EXTENSIONS.has(ext)) {
+    return sourcePath;
+  }
+
+  const dateKey = targetDateKey || getTodayDateKey().dateKey;
+  const hashKey = crypto.createHash('sha1').update(id).digest('hex');
+  const cachedPath = path.join(PHOTO_CACHE_ROOT, dateKey, `${hashKey}.jpg`);
+  return fs.existsSync(cachedPath) ? cachedPath : null;
+}
+
+/**
  * Generates a non-destructive daily cached copy of a NAS photo in `data/photo-cache/<dateKey>/`,
  * applying gentle brightness/contrast quick-fixes ONLY when luminance stats indicate a dark,
  * washed-out/overexposed, or flat/low-contrast photo. Originals on the NAS are never modified.
@@ -1187,7 +1210,11 @@ export async function getCachedEnhancedPhotoPath(id: string, targetDateKey?: str
   const sourcePath = resolveNasPhotoPath(id);
   if (!sourcePath) return null;
 
-  // Serve animated GIFs and videos untouched (no sharp decode/re-encode)
+  // Serve already-processed uploaded/shared/cached photos, animated GIFs, and videos untouched
+  if (id.startsWith('shared:') || id.startsWith('local:') || id.startsWith('cache:')) {
+    return sourcePath;
+  }
+
   const ext = path.extname(sourcePath).toLowerCase();
   if (ext === '.gif' || VIDEO_EXTENSIONS.has(ext)) {
     return sourcePath;
@@ -1241,7 +1268,7 @@ export async function getCachedEnhancedPhotoPath(id: string, targetDateKey?: str
       }
 
       const tmpPath = `${cachedPath}.tmp`;
-      await pipeline.jpeg({ quality: 88, mozjpeg: true }).toFile(tmpPath);
+      await pipeline.jpeg({ quality: 88, mozjpeg: false }).toFile(tmpPath);
       await fsp.rename(tmpPath, cachedPath);
       return cachedPath;
     } catch {
