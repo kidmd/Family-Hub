@@ -43,15 +43,15 @@ cd /d C:\Users\Kiddi\Desktop\Family-Hub\pi-wakeword && .venv\Scripts\python.exe 
 
 **PowerShell:**
 ```powershell
-& "C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
+& "C:\Program Files\Google\Chrome\Application\chrome.exe" --user-data-dir="C:\Users\Kiddi\Desktop\Family-Hub\data\chrome-kiosk" --kiosk --no-first-run --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
 ```
 
-**CMD:**
+**CMD / `Win + R`:**
 ```cmd
-"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
+"C:\Program Files\Google\Chrome\Application\chrome.exe" --user-data-dir="C:\Users\Kiddi\Desktop\Family-Hub\data\chrome-kiosk" --kiosk --no-first-run --noerrdialogs --disable-infobars --disable-pinch --overscroll-history-navigation=0 --unsafely-treat-insecure-origin-as-secure=http://localhost:3000 http://localhost:3000
 ```
 
-*(Press `Alt + F4` to exit Chrome kiosk mode.)*
+*(Uses a separate profile folder so `--kiosk` always works even if another Chrome window is already open. Press `Alt + F4` to exit Chrome kiosk mode.)*
 
 ---
 
