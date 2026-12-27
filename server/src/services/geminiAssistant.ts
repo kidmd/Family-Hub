@@ -248,7 +248,7 @@ const GRANDKID_ALLOWED_SCREENS = new Set([
 export async function executeToolCall(
   name: string,
   args: Record<string, unknown>,
-  geminiConfig?: { apiKey: string; model: string; grandkidMode?: boolean }
+  geminiConfig?: { apiKey: string; model: string; grandkidMode?: boolean; speakerName?: string | null }
 ): Promise<{ action?: AssistantActionResult; toolOutput: Record<string, unknown> }> {
   if (geminiConfig?.grandkidMode) {
     if (!GRANDKID_ALLOWED_TOOLS.has(name)) {
@@ -372,13 +372,22 @@ export async function executeToolCall(
   if (name === 'add_todo') {
     const title = String(args.title || '').trim();
     if (!title) return { action: { type: 'error', summary: 'Missing task title.' }, toolOutput: { ok: false } };
-    const memberId = findMemberId(args.member_name ? String(args.member_name) : undefined);
+    const rawMemberArg = args.member_name ? String(args.member_name).trim() : '';
+    const resolvedMemberName =
+      !rawMemberArg || /^(me|my|myself|i)$/i.test(rawMemberArg)
+        ? geminiConfig?.speakerName || rawMemberArg
+        : rawMemberArg;
+    const memberId = findMemberId(resolvedMemberName || undefined);
     const dueDate = args.due_date ? String(args.due_date) : null;
     db.prepare('INSERT INTO todos (member_id, title, due_date) VALUES (?, ?, ?)').run(memberId, title, dueDate);
-    const summary = `Added to-do: "${title}"${args.member_name ? ` for ${args.member_name}` : ''}`;
+    const summary = `Added to-do: "${title}"${resolvedMemberName ? ` for ${resolvedMemberName}` : ''}`;
     return {
       action: { type: 'todo', summary },
-      toolOutput: { ok: true, summary },
+      toolOutput: {
+        ok: true,
+        summary,
+        ...(geminiConfig?.speakerName ? { current_speaker: geminiConfig.speakerName } : {}),
+      },
     };
   }
 

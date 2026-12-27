@@ -19,9 +19,18 @@ assistantRouter.post('/assistant/wake', (req, res) => {
   if (audioBase64 && isPersonalizationEnabled()) {
     try {
       const match = verifyVoiceprintFromWavBase64(audioBase64);
-      if (match.matched && match.name) speakerName = match.name;
-    } catch {
-      // non-fatal if wake clip was too short/noisy
+      // Short 2-word wake clips ("Hey Penny") naturally score slightly lower than full sentences,
+      // so allow a small greeting margin in normal mode (never weakens Grandkid Mode locking).
+      const wakeMatched = match.matched || (match.enrolledCount > 0 && match.score >= match.threshold - 0.08);
+      console.log('[Wake] voiceprint check:', {
+        matched: wakeMatched,
+        name: match.name,
+        score: match.score,
+        threshold: match.threshold,
+      });
+      if (wakeMatched && match.name) speakerName = match.name;
+    } catch (err) {
+      console.log('[Wake] voiceprint skipped:', err instanceof Error ? err.message : err);
     }
   }
   if (

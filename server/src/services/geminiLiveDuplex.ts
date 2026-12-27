@@ -228,6 +228,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
               apiKey,
               model: isTurnBased ? 'gemini-live-1' : 'gemini-live-duplex-1',
               grandkidMode: isGrandkidMode && !verifiedAdultName,
+              speakerName: recognizedSpeaker,
             });
             if (action) {
               broadcastHubEvent({ type: 'assistant_action', actions: [action] });

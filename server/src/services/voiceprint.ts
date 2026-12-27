@@ -508,16 +508,17 @@ export function verifyVoiceprintFromSamples(samples: Float32Array, sampleRate = 
   }
 
   const rounded = Number(Math.max(0, bestScore).toFixed(3));
-  if (bestRow && bestScore >= threshold) {
+  if (bestRow) {
     const autoMember = bestRow.member_id
       ? { id: bestRow.member_id, name: bestRow.member_name || bestRow.name }
       : resolveMemberMatchByName(bestRow.name);
     // Always use the linked Family Member's primary/default name when linked
     const displayName = autoMember ? autoMember.name : bestRow.name;
+    const isMatched = bestScore >= threshold;
     return {
-      matched: true,
-      name: displayName,
-      memberId: autoMember ? autoMember.id : null,
+      matched: isMatched,
+      name: isMatched ? displayName : bestScore >= threshold - 0.1 ? displayName : null,
+      memberId: isMatched && autoMember ? autoMember.id : null,
       score: rounded,
       threshold,
       enrolledCount: rows.length,
