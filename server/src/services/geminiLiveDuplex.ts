@@ -331,26 +331,9 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
                       })
                     );
                   }
-                  // Inform Gemini mid-session who is speaking (turnComplete: false so it doesn't interrupt)
-                  if (upstreamWs.readyState === WebSocket.OPEN) {
-                    upstreamWs.send(
-                      JSON.stringify({
-                        clientContent: {
-                          turns: [
-                            {
-                              role: 'user',
-                              parts: [
-                                {
-                                  text: `[System context update: Voice recognition identified the speaker as ${match.name}. Address them naturally as ${match.name}, and map "my to-do list", "my schedule", "my calendar", or "my list" to ${match.name}.]`,
-                                },
-                              ],
-                            },
-                          ],
-                          turnComplete: false,
-                        },
-                      })
-                    );
-                  }
+                  // NOTE: Never send clientContent with turnComplete:false while realtimeInput audio is
+                  // streaming — it stalls Gemini Live's turn detector. Speaker context is injected cleanly
+                  // in systemInstruction at session start (from the "Hey Penny" wake clip).
                 }
               } catch {
                 // Non-fatal: continue normally without personalization
