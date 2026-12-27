@@ -106,7 +106,13 @@ export async function generateMorningBrief(): Promise<MorningBriefResult> {
         detail.includes('today') ||
         isPlayingToday
       ) {
-        sportsHighlights.push(`${team.shortName} recent result: ${team.lastScore}`);
+        const whenLabel =
+          lastLocal === today || detail.includes('today')
+            ? 'earlier today'
+            : lastLocal === yesterday || detail.includes('yesterday')
+            ? 'yesterday'
+            : team.lastDetail || 'recently';
+        sportsHighlights.push(`${team.shortName} result (${whenLabel}): ${team.lastScore}`);
       }
     }
   }
@@ -190,7 +196,7 @@ export async function generateMorningBrief(): Promise<MorningBriefResult> {
         `Cover these facts accurately:`,
         `- Weather: ${weatherLine}`,
         `- Calendar today: ${eventLines.length > 0 ? eventLines.join('; ') : 'No events scheduled today'}`,
-        `- Sports: ${sportsHighlights.length > 0 ? sportsHighlights.slice(0, 5).join('; ') : 'No tracked team games today or yesterday'}`,
+        `- Sports: ${sportsHighlights.length > 0 ? sportsHighlights.slice(0, 5).join('; ') : 'No tracked team games today or yesterday'} (use the exact day labels shown, e.g. "earlier today" vs. "yesterday")`,
         dinner ? `- Tonight's dinner: ${dinner}` : `- Tonight's dinner: Not set (skip mentioning dinner)`,
         notableCountdowns.length > 0
           ? `- Countdown milestones: ${notableCountdowns.join('; ')}`
