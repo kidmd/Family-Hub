@@ -60,7 +60,7 @@ import { MorningBriefModal } from './components/MorningBriefModal';
 import { CurrentWeatherModal } from './components/CurrentWeatherModal';
 import { PhotoUploadModal } from './components/PhotoUploadModal';
 import { TouchKeyboard } from './components/TouchKeyboard';
-import { getSavedVoiceName, speakWithHubVoice } from './utils/speechVoice';
+import { getSavedVoiceName, setSavedVoiceName, speakWithHubVoice } from './utils/speechVoice';
 import { formatRemaining, getTimerRemainingSeconds, TimersModal } from './components/TimersModal';
 
 function playAlarmChime() {
@@ -207,6 +207,8 @@ export const App: React.FC = () => {
       const localVoice = getSavedVoiceName();
       if (localVoice && s.hub_voice_name !== localVoice) {
         api.put('/api/settings', { hub_voice_name: localVoice }).catch(() => {});
+      } else if (!localVoice && s.hub_voice_name) {
+        setSavedVoiceName(s.hub_voice_name);
       }
       setMembers(m);
       setEvents(ev.filter((e) => !isAwayIowaWildEvent(e)));
