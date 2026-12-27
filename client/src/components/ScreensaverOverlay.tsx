@@ -867,7 +867,7 @@ export const ScreensaverOverlay: React.FC<Props> = ({
 
               if (canCombineHousehold) {
                 pages.push({
-                  title: 'Bulletin & To-Dos',
+                  title: grandkidMode ? 'Family Bulletin' : 'Bulletin & To-Dos',
                   content: (
                     <>
                       <h2 className="newspaper-section-head">Family Bulletin</h2>
@@ -882,25 +882,29 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                         ))
                       )}
 
-                      <div className="newspaper-divider" />
+                      {!grandkidMode && (
+                        <>
+                          <div className="newspaper-divider" />
 
-                      <h2 className="newspaper-section-head">Around the House</h2>
-                      {allOpenTodos.length === 0 ? (
-                        <p className="newspaper-body">All family to-dos are complete. Well done!</p>
-                      ) : (
-                        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, lineHeight: 1.55 }}>
-                          {allOpenTodos.map((t, idx) => {
-                            const assignee = t.member_id ? members.find((m) => m.id === t.member_id) : null;
-                            const taskText = t.title.trim();
-                            return (
-                              <li key={t.id} style={{ marginBottom: 4 }}>
-                                {assignee
-                                  ? PERSON_PHRASES[(t.id + idx) % PERSON_PHRASES.length](assignee.name, taskText)
-                                  : HOUSEHOLD_PHRASES[(t.id + idx) % HOUSEHOLD_PHRASES.length](taskText)}
-                              </li>
-                            );
-                          })}
-                        </ul>
+                          <h2 className="newspaper-section-head">Around the House</h2>
+                          {allOpenTodos.length === 0 ? (
+                            <p className="newspaper-body">All family to-dos are complete. Well done!</p>
+                          ) : (
+                            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, lineHeight: 1.55 }}>
+                              {allOpenTodos.map((t, idx) => {
+                                const assignee = t.member_id ? members.find((m) => m.id === t.member_id) : null;
+                                const taskText = t.title.trim();
+                                return (
+                                  <li key={t.id} style={{ marginBottom: 4 }}>
+                                    {assignee
+                                      ? PERSON_PHRASES[(t.id + idx) % PERSON_PHRASES.length](assignee.name, taskText)
+                                      : HOUSEHOLD_PHRASES[(t.id + idx) % HOUSEHOLD_PHRASES.length](taskText)}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </>
                       )}
 
                       <div className="newspaper-divider" />
@@ -964,68 +968,70 @@ export const ScreensaverOverlay: React.FC<Props> = ({
                   }
                 }
 
-                // Separate auto-paginated Around the House (To-Dos) & Shopping Dispatch pages (up to 7 to-dos per page)
-                const TODOS_PER_PAGE = 7;
-                const totalTodoPages = Math.max(1, Math.ceil(allOpenTodos.length / TODOS_PER_PAGE));
-                for (let p = 0; p < totalTodoPages; p++) {
-                  const tChunk = allOpenTodos.slice(p * TODOS_PER_PAGE, (p + 1) * TODOS_PER_PAGE);
-                  const isFirstTodoPage = p === 0;
-                  pages.push({
-                    title:
-                      totalTodoPages > 1
-                        ? `To-Dos (${p + 1}/${totalTodoPages})`
-                        : 'To-Dos & Shopping',
-                    content: (
-                      <>
-                        <h2 className="newspaper-section-head">
-                          Around the House {totalTodoPages > 1 ? `(${p + 1}/${totalTodoPages})` : ''}
-                        </h2>
-                        {tChunk.length === 0 ? (
-                          <p className="newspaper-body">All family to-dos are complete. Well done!</p>
-                        ) : (
-                          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, lineHeight: 1.55 }}>
-                            {tChunk.map((t, idx) => {
-                              const assignee = t.member_id ? members.find((m) => m.id === t.member_id) : null;
-                              const taskText = t.title.trim();
-                              return (
-                                <li key={t.id} style={{ marginBottom: 4 }}>
-                                  {assignee
-                                    ? PERSON_PHRASES[(t.id + idx) % PERSON_PHRASES.length](assignee.name, taskText)
-                                    : HOUSEHOLD_PHRASES[(t.id + idx) % HOUSEHOLD_PHRASES.length](taskText)}
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        )}
+                // Separate auto-paginated Around the House (To-Dos) & Shopping Dispatch pages (hidden in Grandkid Mode)
+                if (!grandkidMode) {
+                  const TODOS_PER_PAGE = 7;
+                  const totalTodoPages = Math.max(1, Math.ceil(allOpenTodos.length / TODOS_PER_PAGE));
+                  for (let p = 0; p < totalTodoPages; p++) {
+                    const tChunk = allOpenTodos.slice(p * TODOS_PER_PAGE, (p + 1) * TODOS_PER_PAGE);
+                    const isFirstTodoPage = p === 0;
+                    pages.push({
+                      title:
+                        totalTodoPages > 1
+                          ? `To-Dos (${p + 1}/${totalTodoPages})`
+                          : 'To-Dos & Shopping',
+                      content: (
+                        <>
+                          <h2 className="newspaper-section-head">
+                            Around the House {totalTodoPages > 1 ? `(${p + 1}/${totalTodoPages})` : ''}
+                          </h2>
+                          {tChunk.length === 0 ? (
+                            <p className="newspaper-body">All family to-dos are complete. Well done!</p>
+                          ) : (
+                            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, lineHeight: 1.55 }}>
+                              {tChunk.map((t, idx) => {
+                                const assignee = t.member_id ? members.find((m) => m.id === t.member_id) : null;
+                                const taskText = t.title.trim();
+                                return (
+                                  <li key={t.id} style={{ marginBottom: 4 }}>
+                                    {assignee
+                                      ? PERSON_PHRASES[(t.id + idx) % PERSON_PHRASES.length](assignee.name, taskText)
+                                      : HOUSEHOLD_PHRASES[(t.id + idx) % HOUSEHOLD_PHRASES.length](taskText)}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
 
-                        {isFirstTodoPage && (
-                          <>
-                            <div className="newspaper-divider" />
-                            <h2 className="newspaper-section-head">Shopping Dispatch</h2>
-                            {shoppingSummary.length === 0 ? (
-                              <p className="newspaper-body">Pantries are stocked — all shopping lists are clear!</p>
-                            ) : (
-                              <div className="newspaper-list" style={{ gap: 5 }}>
-                                {shoppingSummary.map((s) => (
-                                  <div
-                                    key={s.name}
-                                    style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}
-                                  >
-                                    <span>
-                                      {s.icon} <strong>{s.name}</strong>
-                                    </span>
-                                    <span>
-                                      {s.count} item{s.count === 1 ? '' : 's'}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </>
-                        )}
-                      </>
-                    ),
-                  });
+                          {isFirstTodoPage && (
+                            <>
+                              <div className="newspaper-divider" />
+                              <h2 className="newspaper-section-head">Shopping Dispatch</h2>
+                              {shoppingSummary.length === 0 ? (
+                                <p className="newspaper-body">Pantries are stocked — all shopping lists are clear!</p>
+                              ) : (
+                                <div className="newspaper-list" style={{ gap: 5 }}>
+                                  {shoppingSummary.map((s) => (
+                                    <div
+                                      key={s.name}
+                                      style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}
+                                    >
+                                      <span>
+                                        {s.icon} <strong>{s.name}</strong>
+                                      </span>
+                                      <span>
+                                        {s.count} item{s.count === 1 ? '' : 's'}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </>
+                      ),
+                    });
+                  }
                 }
               }
 
