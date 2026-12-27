@@ -290,7 +290,11 @@ assistantRouter.post('/assistant/tts', async (req, res) => {
   const configured = Boolean(getSetting('google_tts_service_account_json', '').trim());
   if (!configured) return res.status(400).json({ error: 'Google Cloud TTS not configured' });
 
-  const text = String(req.body?.text || '').trim();
+  const rawText = String(req.body?.text || '').trim();
+  const text = rawText
+    .replace(/\breinsvold's\b/gi, "Rhinesvold's")
+    .replace(/\breinsvolds\b/gi, 'Rhinesvolds')
+    .replace(/\breinsvold\b/gi, 'Rhinesvold');
   const rawVoice = String(
     req.body?.voiceName || getSetting('hub_voice_name', '').replace(/^cloud:/i, '') || ''
   ).trim();
