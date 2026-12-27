@@ -711,15 +711,15 @@ export const OverviewView: React.FC<Props> = ({
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                  gap: 8,
+                  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                  gap: 6,
                 }}
               >
                 {thumbnailDoodles.map((d) => (
                   <div
                     key={d.id}
                     style={{
-                      borderRadius: 10,
+                      borderRadius: 8,
                       overflow: 'hidden',
                       border: '1px solid var(--border)',
                       background: '#fff',
@@ -735,12 +735,12 @@ export const OverviewView: React.FC<Props> = ({
                           : `/doodles/${d.filename}${d.version ? `?v=${d.version}` : ''}`
                       }
                       alt={d.title}
-                      style={{ width: '100%', aspectRatio: '5 / 3', objectFit: 'cover', display: 'block' }}
+                      style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', display: 'block' }}
                     />
                     <div
                       style={{
-                        padding: '4px 6px',
-                        fontSize: 10.5,
+                        padding: '3px 4px',
+                        fontSize: 9.5,
                         fontWeight: 700,
                         color: '#182036',
                         whiteSpace: 'nowrap',
