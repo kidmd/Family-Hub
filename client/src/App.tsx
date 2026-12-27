@@ -405,13 +405,11 @@ export const App: React.FC = () => {
             if (msg.actions?.some((a) => a.type === 'wake_live_duplex')) {
               sleepSnoozeUntil.current = Date.now() + 15 * 60 * 1000;
               setOverlayMode('none');
-              setVoiceHandsFree(true);
-              setVoiceSpeakerName(msg.speakerName || null);
+              // Ignore redundant wake triggers while Penny is already open and talking
               setVoiceOpen((prev) => {
-                if (prev) {
-                  setTimeout(() => setVoiceOpen(true), 50);
-                  return false;
-                }
+                if (prev) return prev;
+                setVoiceHandsFree(true);
+                setVoiceSpeakerName(msg.speakerName || null);
                 return true;
               });
               return;

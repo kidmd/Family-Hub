@@ -150,6 +150,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
     let playCtx: AudioContext | null = null;
     let processor: ScriptProcessorNode | null = null;
     let nextPlayTime = 0;
+    let goodbyeClosing = false;
     const activeSources: AudioBufferSourceNode[] = [];
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -196,7 +197,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
           const src = audioCtx.createMediaStreamSource(stream);
           processor = audioCtx.createScriptProcessor(2048, 1, 1);
           processor.onaudioprocess = (e) => {
-            if (!ws || ws.readyState !== WebSocket.OPEN) return;
+            if (goodbyeClosing || !ws || ws.readyState !== WebSocket.OPEN) return;
             const input = e.inputBuffer.getChannelData(0);
             const pcm16 = new Int16Array(input.length);
             for (let i = 0; i < input.length; i++) {
@@ -221,15 +222,24 @@ export const VoiceAssistantModal: React.FC<Props> = ({
           }
           nextPlayTime = 0;
         } else if (msg.type === 'goodbye_done') {
-          const remainingMs = playCtx
-            ? Math.max(0, (nextPlayTime - playCtx.currentTime) * 1000) + 350
-            : 350;
-          setTimeout(() => {
-            if (ws && ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: 'close' }));
-              ws.close();
+          goodbyeClosing = true;
+          const startedWait = Date.now();
+          const waitUntilAudioFinishes = () => {
+            if (cancelled || !ws || ws.readyState !== WebSocket.OPEN) return;
+            const remainingSec = playCtx ? nextPlayTime - playCtx.currentTime : 0;
+            const timedOut = Date.now() - startedWait > 10000;
+            if ((activeSources.length === 0 && remainingSec <= 0.05) || timedOut) {
+              setTimeout(() => {
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                  ws.send(JSON.stringify({ type: 'close' }));
+                  ws.close();
+                }
+              }, 450);
+            } else {
+              setTimeout(waitUntilAudioFinishes, 250);
             }
-          }, remainingMs);
+          };
+          setTimeout(waitUntilAudioFinishes, 400);
         } else if (msg.type === 'audio' && msg.data && playCtx) {
           const bin = atob(msg.data);
           const bytes = new Uint8Array(bin.length);
