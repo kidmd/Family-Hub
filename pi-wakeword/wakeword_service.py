@@ -492,9 +492,11 @@ def main():
                 blocksize=CHUNK_SAMPLES,
                 device=device_index,
             ) as stream:
+                wake_ring = collections.deque(maxlen=20)  # ~1.6s rolling buffer for speaker ID on "Hey Penny"
                 while True:
                     data, _ = stream.read(CHUNK_SAMPLES)
                     pcm = data[:, 0]
+                    wake_ring.append(pcm.copy())
                     prediction = model.predict(pcm)
 
                     now = time.time()
@@ -505,15 +507,30 @@ def main():
                     triggered = max_score >= WAKE_THRESHOLD
                     if triggered:
                         print("\n✨ Wake word detected! Checking hub voice mode...")
+                        wake_payload = {}
                         try:
-                            wake_res = requests.post(f"{HUB_URL}/api/assistant/wake", timeout=3)
+                            if len(wake_ring) >= 5:
+                                ring_pcm = np.concatenate(list(wake_ring)).astype(np.int16)
+                                buf = io.BytesIO()
+                                with wave.open(buf, "wb") as wf:
+                                    wf.setnchannels(1)
+                                    wf.setsampwidth(2)
+                                    wf.setframerate(SAMPLE_RATE)
+                                    wf.writeframes(ring_pcm.tobytes())
+                                wake_payload["audioBase64"] = base64.b64encode(buf.getvalue()).decode("ascii")
+                        except Exception:
+                            pass
+                        try:
+                            wake_res = requests.post(f"{HUB_URL}/api/assistant/wake", json=wake_payload, timeout=3)
                             if wake_res.ok and wake_res.json().get("voiceMode") in (
                                 "live_free",
                                 "live_paid",
                                 "live_turn",
                             ):
-                                print("🎙️ Live mode active — handed off to browser.")
+                                spk = wake_res.json().get("speakerName")
+                                print(f"🎙️ Live mode active — handed off to browser{f' (speaker: {spk})' if spk else ''}.")
                                 cooldown_until = time.time() + 12.0
+                                wake_ring.clear()
                                 model.reset()
                                 continue
                         except Exception:

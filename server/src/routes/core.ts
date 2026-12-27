@@ -21,6 +21,7 @@ import {
   deleteAdultVoiceprint,
   enrollAdultVoiceprint,
   listAdultVoiceprints,
+  updateAdultVoiceprintMember,
   verifyVoiceprintFromWavBase64,
 } from '../services/voiceprint.js';
 
@@ -82,11 +83,25 @@ coreRouter.post('/voiceprints', (req, res) => {
   try {
     const name = String(req.body?.name || '').trim();
     const samples = Array.isArray(req.body?.samples) ? (req.body.samples as string[]) : [];
-    const created = enrollAdultVoiceprint(name, samples);
+    const memberId =
+      req.body?.member_id !== undefined && req.body?.member_id !== null && req.body?.member_id !== ''
+        ? Number(req.body.member_id)
+        : undefined;
+    const created = enrollAdultVoiceprint(name, samples, memberId);
     res.status(201).json(created);
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'Voiceprint enrollment failed' });
   }
+});
+
+coreRouter.put('/voiceprints/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const memberId =
+    req.body?.member_id !== undefined && req.body?.member_id !== null && req.body?.member_id !== ''
+      ? Number(req.body.member_id)
+      : null;
+  const updated = updateAdultVoiceprintMember(id, memberId);
+  res.json(updated);
 });
 
 coreRouter.delete('/voiceprints/:id', (req, res) => {
@@ -112,29 +127,38 @@ coreRouter.get('/members', (_req, res) => {
 });
 
 coreRouter.post('/members', (req, res) => {
-  const { name, color = '#3B82F6', avatar = '✨', google_calendar_id = null } = req.body;
+  const { name, color = '#3B82F6', avatar = '✨', google_calendar_id = null, aliases = '' } = req.body;
   if (!name?.trim()) return res.status(400).json({ error: 'Name is required' });
   const maxOrder = (db.prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM family_members').get() as { m: number }).m;
   const info = db
     .prepare(
-      'INSERT INTO family_members (name, color, avatar, google_calendar_id, sort_order) VALUES (?, ?, ?, ?, ?)'
+      'INSERT INTO family_members (name, color, avatar, google_calendar_id, sort_order, aliases) VALUES (?, ?, ?, ?, ?, ?)'
     )
-    .run(name.trim(), color, avatar, google_calendar_id, maxOrder + 1);
+    .run(name.trim(), color, avatar, google_calendar_id, maxOrder + 1, String(aliases || '').trim());
   const created = db.prepare('SELECT * FROM family_members WHERE id = ?').get(info.lastInsertRowid);
   res.status(201).json(created);
 });
 
 coreRouter.put('/members/:id', (req, res) => {
   const id = Number(req.params.id);
-  const { name, color, avatar, google_calendar_id } = req.body;
+  const { name, color, avatar, google_calendar_id, aliases } = req.body;
   db.prepare(
     `UPDATE family_members
      SET name = COALESCE(?, name),
          color = COALESCE(?, color),
          avatar = COALESCE(?, avatar),
-         google_calendar_id = ?
+         google_calendar_id = CASE WHEN ? THEN ? ELSE google_calendar_id END,
+         aliases = COALESCE(?, aliases)
      WHERE id = ?`
-  ).run(name?.trim() ?? null, color ?? null, avatar ?? null, google_calendar_id ?? null, id);
+  ).run(
+    name?.trim() ?? null,
+    color ?? null,
+    avatar ?? null,
+    google_calendar_id !== undefined ? 1 : 0,
+    google_calendar_id ?? null,
+    aliases !== undefined ? String(aliases).trim() : null,
+    id
+  );
   const updated = db.prepare('SELECT * FROM family_members WHERE id = ?').get(id);
   res.json(updated);
 });

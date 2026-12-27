@@ -13,6 +13,7 @@ export function broadcastHubEvent(event: {
   type: string;
   active?: boolean;
   reply?: string;
+  speakerName?: string | null;
   actions?: { type: string; summary: string }[];
 }) {
   const payload = `data: ${JSON.stringify(event)}\n\n`;

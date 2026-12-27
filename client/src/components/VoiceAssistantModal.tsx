@@ -20,6 +20,7 @@ interface Props {
   open: boolean;
   handsFree?: boolean;
   grandkidMode?: boolean;
+  initialSpeakerName?: string | null;
   onClose: () => void;
   onActionCompleted: () => void;
   onListeningChange?: (listening: boolean) => void;
@@ -70,6 +71,7 @@ export const VoiceAssistantModal: React.FC<Props> = ({
   open,
   handsFree = false,
   grandkidMode = false,
+  initialSpeakerName = null,
   onClose,
   onActionCompleted,
   onListeningChange,
@@ -126,11 +128,19 @@ export const VoiceAssistantModal: React.FC<Props> = ({
 
   const [liveDuplexActive, setLiveDuplexActive] = useState(false);
   const [verifiedAdultName, setVerifiedAdultName] = useState<string | null>(null);
+  const [recognizedSpeaker, setRecognizedSpeaker] = useState<string | null>(initialSpeakerName);
+
+  useEffect(() => {
+    if (open) {
+      setRecognizedSpeaker(initialSpeakerName);
+    }
+  }, [open, initialSpeakerName]);
 
   useEffect(() => {
     if (!open) {
       setLiveDuplexActive(false);
       setVerifiedAdultName(null);
+      setRecognizedSpeaker(null);
       return;
     }
     let cancelled = false;
@@ -143,7 +153,10 @@ export const VoiceAssistantModal: React.FC<Props> = ({
     const activeSources: AudioBufferSourceNode[] = [];
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsQuery = grandkidMode ? '?grandkid=1' : '';
+    const params = new URLSearchParams();
+    if (grandkidMode) params.set('grandkid', '1');
+    if (initialSpeakerName) params.set('speaker', initialSpeakerName);
+    const wsQuery = params.toString() ? `?${params.toString()}` : '';
     ws = new WebSocket(`${proto}//${window.location.host}/api/live-duplex${wsQuery}`);
 
     ws.onmessage = async (evt) => {
@@ -152,6 +165,11 @@ export const VoiceAssistantModal: React.FC<Props> = ({
         const msg = JSON.parse(evt.data);
         if (msg.type === 'adult_voice_verified' && msg.name) {
           setVerifiedAdultName(String(msg.name));
+          setRecognizedSpeaker(String(msg.name));
+          return;
+        }
+        if (msg.type === 'speaker_recognized' && msg.name) {
+          setRecognizedSpeaker(String(msg.name));
           return;
         }
         if (msg.type === 'fallback_standard' || msg.type === 'handoff_standard') {
@@ -499,6 +517,8 @@ export const VoiceAssistantModal: React.FC<Props> = ({
                   ? verifiedAdultName
                     ? `✅ Adult voice recognized: ${verifiedAdultName} (full commands unlocked)`
                     : '🔒 Kids Q&A Mode — questions only (or speak with an enrolled adult voice)'
+                  : recognizedSpeaker
+                  ? `👋 Talking with ${recognizedSpeaker} • Powered by Google Gemini`
                   : geminiConfigured
                   ? '✨ Powered by Google Gemini'
                   : '⚡ Quick Local Mode (add Gemini API key in Settings for full AI)'}

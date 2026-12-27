@@ -26,6 +26,7 @@ export interface FamilyMember {
   avatar: string;
   google_calendar_id: string | null;
   sort_order: number;
+  aliases?: string;
 }
 
 export interface GoogleCalendar {

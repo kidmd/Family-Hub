@@ -12,6 +12,7 @@ export interface AdultVoiceprintRow {
 export interface VoiceprintMatchResult {
   matched: boolean;
   name: string | null;
+  memberId: number | null;
   score: number;
   threshold: number;
   enrolledCount: number;
@@ -187,7 +188,7 @@ function estimateFramePitchHz(frame: Float64Array, sampleRate: number): number |
  * - 2 pitch features (normalized log-F0 mean & std — strongly separates adults vs. young grandkids)
  */
 export function extractVoiceEmbedding(samples: Float32Array, sampleRate = 16000): number[] {
-  if (samples.length < sampleRate * 0.4) {
+  if (samples.length < sampleRate * 0.35) {
     throw new Error('Recording is too short — please speak for at least 1–2 seconds.');
   }
 
@@ -298,7 +299,7 @@ export function extractVoiceEmbedding(samples: Float32Array, sampleRate = 16000)
     }
   }
 
-  if (mfccFrames.length < 12) {
+  if (mfccFrames.length < 8) {
     throw new Error('Could not hear clear speech — please speak a little louder and closer to the mic.');
   }
 
@@ -372,13 +373,46 @@ export function getVoiceprintThreshold(): number {
   return 0.84; // balanced
 }
 
-export function listAdultVoiceprints(): { id: number; name: string; samples_count: number; updated_at: string }[] {
-  return db
-    .prepare('SELECT id, name, samples_count, updated_at FROM adult_voiceprints ORDER BY name ASC, id ASC')
-    .all() as { id: number; name: string; samples_count: number; updated_at: string }[];
+export function isPersonalizationEnabled(): boolean {
+  return getSetting('voiceprint_personalization_enabled', 'true').trim().toLowerCase() !== 'false';
 }
 
-export function enrollAdultVoiceprint(name: string, wavBase64Samples: string[]) {
+function resolveMemberMatchByName(name: string): { id: number; name: string } | null {
+  const clean = name.trim().toLowerCase();
+  if (!clean) return null;
+  const members = db
+    .prepare('SELECT id, name, aliases FROM family_members ORDER BY sort_order ASC, id ASC')
+    .all() as { id: number; name: string; aliases?: string }[];
+  for (const m of members) {
+    if (m.name.trim().toLowerCase() === clean) return { id: m.id, name: m.name };
+    const aliasList = String(m.aliases || '')
+      .split(',')
+      .map((a) => a.trim().toLowerCase())
+      .filter(Boolean);
+    if (aliasList.includes(clean)) return { id: m.id, name: m.name };
+  }
+  return null;
+}
+
+export function listAdultVoiceprints(): {
+  id: number;
+  name: string;
+  member_id: number | null;
+  samples_count: number;
+  updated_at: string;
+}[] {
+  return db
+    .prepare('SELECT id, name, member_id, samples_count, updated_at FROM adult_voiceprints ORDER BY name ASC, id ASC')
+    .all() as {
+    id: number;
+    name: string;
+    member_id: number | null;
+    samples_count: number;
+    updated_at: string;
+  }[];
+}
+
+export function enrollAdultVoiceprint(name: string, wavBase64Samples: string[], explicitMemberId?: number | null) {
   const cleanName = name.trim();
   if (!cleanName) throw new Error('Adult name is required.');
   if (!Array.isArray(wavBase64Samples) || wavBase64Samples.length < 1) {
@@ -395,6 +429,10 @@ export function enrollAdultVoiceprint(name: string, wavBase64Samples: string[]) 
 
   const combined = averageEmbeddings(embeddings);
   const json = JSON.stringify(combined);
+  const resolvedMemberId =
+    explicitMemberId !== undefined
+      ? explicitMemberId
+      : resolveMemberMatchByName(cleanName)?.id ?? null;
 
   const existing = db
     .prepare('SELECT id FROM adult_voiceprints WHERE LOWER(name) = LOWER(?)')
@@ -403,20 +441,30 @@ export function enrollAdultVoiceprint(name: string, wavBase64Samples: string[]) 
   if (existing) {
     db.prepare(
       `UPDATE adult_voiceprints
-       SET name = ?, samples_count = ?, embedding_json = ?, updated_at = datetime('now')
+       SET name = ?, member_id = COALESCE(?, member_id), samples_count = ?, embedding_json = ?, updated_at = datetime('now')
        WHERE id = ?`
-    ).run(cleanName, embeddings.length, json, existing.id);
+    ).run(cleanName, resolvedMemberId, embeddings.length, json, existing.id);
     return db
-      .prepare('SELECT id, name, samples_count, updated_at FROM adult_voiceprints WHERE id = ?')
+      .prepare('SELECT id, name, member_id, samples_count, updated_at FROM adult_voiceprints WHERE id = ?')
       .get(existing.id);
   }
 
   const info = db
-    .prepare('INSERT INTO adult_voiceprints (name, samples_count, embedding_json) VALUES (?, ?, ?)')
-    .run(cleanName, embeddings.length, json);
+    .prepare('INSERT INTO adult_voiceprints (name, member_id, samples_count, embedding_json) VALUES (?, ?, ?, ?)')
+    .run(cleanName, resolvedMemberId, embeddings.length, json);
   return db
-    .prepare('SELECT id, name, samples_count, updated_at FROM adult_voiceprints WHERE id = ?')
+    .prepare('SELECT id, name, member_id, samples_count, updated_at FROM adult_voiceprints WHERE id = ?')
     .get(info.lastInsertRowid);
+}
+
+export function updateAdultVoiceprintMember(id: number, memberId: number | null) {
+  db.prepare('UPDATE adult_voiceprints SET member_id = ?, updated_at = datetime(\'now\') WHERE id = ?').run(
+    memberId,
+    id
+  );
+  return db
+    .prepare('SELECT id, name, member_id, samples_count, updated_at FROM adult_voiceprints WHERE id = ?')
+    .get(id);
 }
 
 export function deleteAdultVoiceprint(id: number): void {
@@ -425,15 +473,25 @@ export function deleteAdultVoiceprint(id: number): void {
 
 export function verifyVoiceprintFromSamples(samples: Float32Array, sampleRate = 16000): VoiceprintMatchResult {
   const rows = db
-    .prepare('SELECT id, name, embedding_json FROM adult_voiceprints')
-    .all() as { id: number; name: string; embedding_json: string }[];
+    .prepare(
+      `SELECT v.id, v.name, v.member_id, v.embedding_json, m.name AS member_name
+       FROM adult_voiceprints v
+       LEFT JOIN family_members m ON m.id = v.member_id`
+    )
+    .all() as {
+    id: number;
+    name: string;
+    member_id: number | null;
+    embedding_json: string;
+    member_name?: string | null;
+  }[];
   const threshold = getVoiceprintThreshold();
   if (rows.length === 0) {
-    return { matched: false, name: null, score: 0, threshold, enrolledCount: 0 };
+    return { matched: false, name: null, memberId: null, score: 0, threshold, enrolledCount: 0 };
   }
 
   const probe = extractVoiceEmbedding(samples, sampleRate);
-  let bestName: string | null = null;
+  let bestRow: (typeof rows)[number] | null = null;
   let bestScore = -1;
 
   for (const row of rows) {
@@ -442,7 +500,7 @@ export function verifyVoiceprintFromSamples(samples: Float32Array, sampleRate = 
       const sim = cosineSimilarity(probe, emb);
       if (sim > bestScore) {
         bestScore = sim;
-        bestName = row.name;
+        bestRow = row;
       }
     } catch {
       // ignore malformed embedding
@@ -450,9 +508,26 @@ export function verifyVoiceprintFromSamples(samples: Float32Array, sampleRate = 
   }
 
   const rounded = Number(Math.max(0, bestScore).toFixed(3));
+  if (bestRow && bestScore >= threshold) {
+    const autoMember = bestRow.member_id
+      ? { id: bestRow.member_id, name: bestRow.member_name || bestRow.name }
+      : resolveMemberMatchByName(bestRow.name);
+    // Always use the linked Family Member's primary/default name when linked
+    const displayName = autoMember ? autoMember.name : bestRow.name;
+    return {
+      matched: true,
+      name: displayName,
+      memberId: autoMember ? autoMember.id : null,
+      score: rounded,
+      threshold,
+      enrolledCount: rows.length,
+    };
+  }
+
   return {
-    matched: bestScore >= threshold,
-    name: bestScore >= threshold ? bestName : null,
+    matched: false,
+    name: null,
+    memberId: null,
     score: rounded,
     threshold,
     enrolledCount: rows.length,

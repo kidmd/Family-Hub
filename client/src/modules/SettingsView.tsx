@@ -47,8 +47,10 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
   const [newPin, setNewPin] = useState('');
   const [pinMsg, setPinMsg] = useState('');
   const [voiceprints, setVoiceprints] = useState<
-    { id: number; name: string; samples_count: number; updated_at: string }[]
+    { id: number; name: string; member_id: number | null; samples_count: number; updated_at: string }[]
   >([]);
+  const [newMemberAliases, setNewMemberAliases] = useState('');
+  const [memberAliasEdits, setMemberAliasEdits] = useState<Record<number, string>>({});
   const [vpName, setVpName] = useState('');
   const [vpSamples, setVpSamples] = useState<string[]>([]);
   const [vpRecording, setVpRecording] = useState(false);
@@ -85,9 +87,9 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
 
   const loadVoiceprints = async () => {
     try {
-      const list = await api.get<{ id: number; name: string; samples_count: number; updated_at: string }[]>(
-        '/api/voiceprints'
-      );
+      const list = await api.get<
+        { id: number; name: string; member_id: number | null; samples_count: number; updated_at: string }[]
+      >('/api/voiceprints');
       setVoiceprints(list);
     } catch {
       // ignore
@@ -251,8 +253,10 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
       name: newMemberName.trim(),
       color: newMemberColor,
       avatar: newMemberAvatar,
+      aliases: newMemberAliases.trim(),
     });
     setNewMemberName('');
+    setNewMemberAliases('');
     onRefreshAll();
   };
 
@@ -479,6 +483,19 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
               changing lists or calendar — but automatically allows full commands when she recognizes an enrolled adult
               voice!
             </p>
+            <label className="row" style={{ gap: 8, cursor: 'pointer', fontSize: 13 }}>
+              <input
+                type="checkbox"
+                checked={form.voiceprint_personalization_enabled !== 'false'}
+                onChange={(e) =>
+                  saveSettings({ voiceprint_personalization_enabled: e.target.checked ? 'true' : 'false' })
+                }
+              />
+              <span>
+                <strong>Personalize Penny by Voice</strong> (always-on — greets you by name &amp; maps “my to-do list /
+                my schedule”; never blocks commands when unlocked)
+              </span>
+            </label>
 
             {/* Enrolled Adults List */}
             {voiceprints.length > 0 && (
@@ -493,6 +510,8 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                       borderRadius: 10,
                       background: 'var(--bg)',
                       border: '1px solid var(--border)',
+                      flexWrap: 'wrap',
+                      gap: 8,
                     }}
                   >
                     <div>
@@ -501,17 +520,39 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
                         {vp.samples_count} sample{vp.samples_count === 1 ? '' : 's'}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-danger"
-                      style={{ minHeight: 30, padding: '0 8px' }}
-                      onClick={async () => {
-                        await api.del(`/api/voiceprints/${vp.id}`);
-                        loadVoiceprints();
-                      }}
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    <div className="row" style={{ gap: 6 }}>
+                      {members.length > 0 && (
+                        <select
+                          className="select"
+                          style={{ minHeight: 30, fontSize: 12, width: 'auto' }}
+                          value={vp.member_id ?? ''}
+                          title="Link voiceprint to a Family Member"
+                          onChange={async (e) => {
+                            const val = e.target.value ? Number(e.target.value) : null;
+                            await api.put(`/api/voiceprints/${vp.id}`, { member_id: val });
+                            loadVoiceprints();
+                          }}
+                        >
+                          <option value="">Auto-match member</option>
+                          {members.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.avatar} {m.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        style={{ minHeight: 30, padding: '0 8px' }}
+                        onClick={async () => {
+                          await api.del(`/api/voiceprints/${vp.id}`);
+                          loadVoiceprints();
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -684,41 +725,68 @@ export const SettingsView: React.FC<Props> = ({ settings, members, onRefreshAll 
               No family members added yet — add everyone below to color-code calendars and to-do lists!
             </span>
           )}
-          {members.map((m) => (
-            <div
-              key={m.id}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '8px 12px',
-                borderRadius: 14,
-                border: `2px solid ${m.color}`,
-                background: 'var(--bg)',
-              }}
-            >
-              <span style={{ fontSize: 20 }}>{m.avatar}</span>
-              <span style={{ fontWeight: 700 }}>{m.name}</span>
-              <button
-                className="btn btn-sm btn-danger"
-                style={{ minHeight: 30, padding: '0 8px' }}
-                onClick={() => deleteMember(m.id)}
-                title="Remove member"
+          {members.map((m) => {
+            const aliasVal = memberAliasEdits[m.id] !== undefined ? memberAliasEdits[m.id] : m.aliases || '';
+            return (
+              <div
+                key={m.id}
+                className="stack"
+                style={{
+                  gap: 6,
+                  padding: '8px 12px',
+                  borderRadius: 14,
+                  border: `2px solid ${m.color}`,
+                  background: 'var(--bg)',
+                  minWidth: 210,
+                }}
               >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
+                <div className="row" style={{ justifyContent: 'space-between', gap: 10 }}>
+                  <div className="row" style={{ gap: 8 }}>
+                    <span style={{ fontSize: 20 }}>{m.avatar}</span>
+                    <span style={{ fontWeight: 700 }}>{m.name}</span>
+                  </div>
+                  <button
+                    className="btn btn-sm btn-danger"
+                    style={{ minHeight: 30, padding: '0 8px' }}
+                    onClick={() => deleteMember(m.id)}
+                    title="Remove member"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+                <input
+                  className="input"
+                  style={{ fontSize: 12, padding: '5px 8px', minHeight: 30 }}
+                  placeholder="Also called (e.g. Pat, Grandpa)"
+                  value={aliasVal}
+                  onChange={(e) => setMemberAliasEdits((prev) => ({ ...prev, [m.id]: e.target.value }))}
+                  onBlur={async () => {
+                    if ((m.aliases || '') !== aliasVal.trim()) {
+                      await api.put(`/api/members/${m.id}`, { aliases: aliasVal.trim() });
+                      onRefreshAll();
+                    }
+                  }}
+                />
+              </div>
+            );
+          })}
         </div>
 
         <form onSubmit={addMember} className="stack" style={{ marginTop: 6 }}>
-          <div className="row" style={{ flexWrap: 'wrap' }}>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
             <input
               className="input"
-              style={{ flex: 1, minWidth: 200 }}
-              placeholder="Add family member name..."
+              style={{ flex: 1, minWidth: 170 }}
+              placeholder="Default name (e.g. Dad)..."
               value={newMemberName}
               onChange={(e) => setNewMemberName(e.target.value)}
+            />
+            <input
+              className="input"
+              style={{ flex: 1, minWidth: 190 }}
+              placeholder="Also called (e.g. Pat, Grandpa)..."
+              value={newMemberAliases}
+              onChange={(e) => setNewMemberAliases(e.target.value)}
             />
             <button type="submit" className="btn btn-gold">
               <Plus size={16} /> Add Member

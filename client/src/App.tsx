@@ -156,6 +156,7 @@ export const App: React.FC = () => {
   }, []);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voiceHandsFree, setVoiceHandsFree] = useState(false);
+  const [voiceSpeakerName, setVoiceSpeakerName] = useState<string | null>(null);
   const [photoCommand, setPhotoCommand] = useState<{ action: string; nonce: number } | null>(null);
   const [calendarViewCommand, setCalendarViewCommand] = useState<{ mode: 'day' | 'week' | 'month'; nonce: number } | null>(null);
   const [voiceConnected, setVoiceConnected] = useState(false);
@@ -340,6 +341,7 @@ export const App: React.FC = () => {
             type: string;
             active?: boolean;
             reply?: string;
+            speakerName?: string | null;
             actions?: { type?: string; summary: string }[];
           };
           if (msg.type === 'voice_state') {
@@ -404,6 +406,7 @@ export const App: React.FC = () => {
               sleepSnoozeUntil.current = Date.now() + 15 * 60 * 1000;
               setOverlayMode('none');
               setVoiceHandsFree(true);
+              setVoiceSpeakerName(msg.speakerName || null);
               setVoiceOpen((prev) => {
                 if (prev) {
                   setTimeout(() => setVoiceOpen(true), 50);
@@ -727,6 +730,7 @@ export const App: React.FC = () => {
               style={{ background: 'linear-gradient(135deg, #f3be52 0%, #f7cf78 100%)', color: '#252b4a', borderColor: '#eab340' }}
               onClick={() => {
                 setVoiceHandsFree(false);
+                setVoiceSpeakerName(null);
                 setVoiceOpen(true);
               }}
               title={settings.assistant_name ? `Talk to ${settings.assistant_name}` : 'Talk to Family Hub & Google Gemini'}
@@ -979,9 +983,11 @@ export const App: React.FC = () => {
         open={voiceOpen}
         handsFree={voiceHandsFree}
         grandkidMode={grandkidMode}
+        initialSpeakerName={voiceSpeakerName}
         onClose={() => {
           setVoiceOpen(false);
           setVoiceHandsFree(false);
+          setVoiceSpeakerName(null);
         }}
         onActionCompleted={refreshAll}
         onListeningChange={setModalMicListening}

@@ -4,7 +4,7 @@ import { getSetting } from '../db/database.js';
 import { getDailyLiveDuplexSeconds, recordLiveDuplexSeconds } from './usageTracker.js';
 import { buildHubContext, executeToolCall, GEMINI_TOOLS } from './geminiAssistant.js';
 import { broadcastHubEvent } from './hubEvents.js';
-import { pcm16LeToFloat32, verifyVoiceprintFromSamples } from './voiceprint.js';
+import { isPersonalizationEnabled, pcm16LeToFloat32, verifyVoiceprintFromSamples } from './voiceprint.js';
 
 const GEMINI_LIVE_WS_URL =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent';
@@ -18,7 +18,10 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
     const reqUrl = new URL(req.url || '/api/live-duplex', 'http://localhost');
     const isPreview = reqUrl.searchParams.get('preview') === '1';
     const isGrandkidMode = reqUrl.searchParams.get('grandkid') === '1';
-    let verifiedAdultName: string | null = null;
+    const personalizationOn = isPersonalizationEnabled();
+    const initialSpeaker = personalizationOn ? (reqUrl.searchParams.get('speaker') || '').trim() || null : null;
+    let verifiedAdultName: string | null = isGrandkidMode ? null : initialSpeaker;
+    let recognizedSpeaker: string | null = initialSpeaker;
     const pcmChunksForVerify: Buffer[] = [];
     let pcmBytesCollected = 0;
     let voiceprintChecked = false;
@@ -177,7 +180,7 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
                 {
                   text: isPreview
                     ? `You are Penny on the ${hubName}. Always speak and respond in English only, regardless of the voice or locale setting${accentHint}.`
-                    : `Always speak and respond in English only, regardless of the voice or locale setting${accentHint}. Never switch to another language.${isGrandkidMode ? ' GRANDKID MODE IS ON: You are in read-only Q&A mode for kids! NEVER add, edit, or delete shopping items, to-dos, calendar events, meals, bulletin notes, timers, memories, Sonos music, or hide photos. If asked to make changes, kindly explain an adult needs to unlock Grandkid Mode first.' : ''} CRITICAL DATE RULE: Ignore UTC time completely! The family is in ${localTz}. Right now locally it is ${localDayStr} at ${localTimeStr}. TODAY is ${localDayStr} (NOT ${tomorrowStr}). Tomorrow is ${tomorrowStr}. Always trust this exact local weekday and date. Pronounce the family name "Reinsvold" as "Rhine-z-vold" (Rhine like the river Rhine, with a Z sound, then vold). You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. For calendar dates beyond the next 14 days or in the past, use the lookup_calendar_dates tool to check the filtered family calendar. If information is still not available, say so honestly rather than guessing. NEVER call end_conversation right after answering a question—always stay on the line and ask if there is anything else you can help with. ONLY call end_conversation AFTER the user explicitly says no, nothing else, that's all, or goodbye, and always say a brief friendly goodbye before ending.\n\n${hubContext}`,
+                    : `Always speak and respond in English only, regardless of the voice or locale setting${accentHint}. Never switch to another language.${recognizedSpeaker ? ` CURRENT SPEAKER: You recognized ${recognizedSpeaker} by voice! Address them naturally by their default name (${recognizedSpeaker}). Whenever they say "my to-do list", "my tasks", "my schedule", "my calendar", or "my list", automatically target ${recognizedSpeaker} (pass member_name="${recognizedSpeaker}" to add_todo/add_calendar_event or filter to ${recognizedSpeaker}'s items).` : ''}${isGrandkidMode ? ' GRANDKID MODE IS ON: You are in read-only Q&A mode for kids! NEVER add, edit, or delete shopping items, to-dos, calendar events, meals, bulletin notes, timers, memories, Sonos music, or hide photos. If asked to make changes, kindly explain an adult needs to unlock Grandkid Mode first.' : ''} CRITICAL DATE RULE: Ignore UTC time completely! The family is in ${localTz}. Right now locally it is ${localDayStr} at ${localTimeStr}. TODAY is ${localDayStr} (NOT ${tomorrowStr}). Tomorrow is ${tomorrowStr}. Always trust this exact local weekday and date. Pronounce the family name "Reinsvold" as "Rhine-z-vold" (Rhine like the river Rhine, with a Z sound, then vold). You are Penny, the helpful, warm voice assistant for the ${hubName}. Keep answers concise and natural for spoken conversation. For calendar dates beyond the next 14 days or in the past, use the lookup_calendar_dates tool to check the filtered family calendar. If information is still not available, say so honestly rather than guessing. NEVER call end_conversation right after answering a question—always stay on the line and ask if there is anything else you can help with. ONLY call end_conversation AFTER the user explicitly says no, nothing else, that's all, or goodbye, and always say a brief friendly goodbye before ending.\n\n${hubContext}`,
                 },
               ],
             },
@@ -198,7 +201,9 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
                   {
                     text: isPreview
                       ? "Say: Hi, I'm Penny! This is how I sound on your Family Hub."
-                      : "[System: The user just woke you with Hey Jarvis. Say a brief 2-4 word greeting like 'Hi, how can I help?' or 'I'm listening!']",
+                      : recognizedSpeaker
+                      ? `[System: ${recognizedSpeaker} just woke you with Hey Penny. Greet ${recognizedSpeaker} warmly by name in 3-5 words, like 'Hello ${recognizedSpeaker}, how can I help?']`
+                      : "[System: The user just woke you with Hey Penny. Say a brief 2-4 word greeting like 'Hi, how can I help?' or 'I'm listening!']",
                   },
                 ],
               },
@@ -294,30 +299,61 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
       try {
         const msg = JSON.parse(raw.toString());
         if (msg?.type === 'audio' && msg.data && upstreamWs.readyState === WebSocket.OPEN) {
-          if (isGrandkidMode && !voiceprintChecked) {
+          if ((isGrandkidMode || (personalizationOn && !recognizedSpeaker)) && !voiceprintChecked) {
             const chunk = Buffer.from(String(msg.data), 'base64');
             pcmChunksForVerify.push(chunk);
             pcmBytesCollected += chunk.length;
-            // Once we have ~2.2 seconds of 16kHz 16-bit PCM (~70KB), verify against enrolled adult voiceprints
-            if (pcmBytesCollected >= 70400) {
+            // Once we have ~2.0 seconds of 16kHz 16-bit PCM (~64KB), verify against enrolled adult voiceprints
+            if (pcmBytesCollected >= 64000) {
               voiceprintChecked = true;
               try {
                 const samples = pcm16LeToFloat32(Buffer.concat(pcmChunksForVerify));
                 const match = verifyVoiceprintFromSamples(samples, 16000);
                 if (match.matched && match.name) {
-                  verifiedAdultName = match.name;
-                  if (clientWs.readyState === WebSocket.OPEN) {
+                  recognizedSpeaker = match.name;
+                  if (isGrandkidMode) {
+                    verifiedAdultName = match.name;
+                    if (clientWs.readyState === WebSocket.OPEN) {
+                      clientWs.send(
+                        JSON.stringify({
+                          type: 'adult_voice_verified',
+                          name: match.name,
+                          score: match.score,
+                        })
+                      );
+                    }
+                  } else if (clientWs.readyState === WebSocket.OPEN) {
                     clientWs.send(
                       JSON.stringify({
-                        type: 'adult_voice_verified',
+                        type: 'speaker_recognized',
                         name: match.name,
                         score: match.score,
                       })
                     );
                   }
+                  // Inform Gemini mid-session who is speaking (turnComplete: false so it doesn't interrupt)
+                  if (upstreamWs.readyState === WebSocket.OPEN) {
+                    upstreamWs.send(
+                      JSON.stringify({
+                        clientContent: {
+                          turns: [
+                            {
+                              role: 'user',
+                              parts: [
+                                {
+                                  text: `[System context update: Voice recognition identified the speaker as ${match.name}. Address them naturally as ${match.name}, and map "my to-do list", "my schedule", "my calendar", or "my list" to ${match.name}.]`,
+                                },
+                              ],
+                            },
+                          ],
+                          turnComplete: false,
+                        },
+                      })
+                    );
+                  }
                 }
               } catch {
-                // Keep locked if audio wasn't clear enough
+                // Non-fatal: continue normally without personalization
               } finally {
                 pcmChunksForVerify.length = 0;
               }

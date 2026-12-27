@@ -318,6 +318,16 @@ export function initDatabase() {
   } catch {
     // ignore
   }
+  try {
+    db.exec('ALTER TABLE adult_voiceprints ADD COLUMN member_id INTEGER');
+  } catch {
+    // column already exists
+  }
+  try {
+    db.exec("ALTER TABLE family_members ADD COLUMN aliases TEXT NOT NULL DEFAULT ''");
+  } catch {
+    // column already exists
+  }
 
   try {
     db.exec("ALTER TABLE recipes ADD COLUMN steps_json TEXT NOT NULL DEFAULT '[]'");
@@ -429,6 +439,7 @@ function seedDefaults() {
     grandkid_pin: '1234',
     grandkid_autolock_minutes: '0',
     grandkid_voiceprint_sensitivity: 'balanced',
+    voiceprint_personalization_enabled: 'true',
   };
 
   for (const [k, v] of Object.entries(defaults)) {

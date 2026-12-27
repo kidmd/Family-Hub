@@ -103,10 +103,31 @@ function findStoreList(storeName: string): { id: number; name: string; is_grocer
 
 function findMemberId(memberName?: string): number | null {
   if (!memberName) return null;
-  const members = db.prepare('SELECT id, name FROM family_members').all() as { id: number; name: string }[];
+  const members = db.prepare('SELECT id, name, aliases FROM family_members').all() as {
+    id: number;
+    name: string;
+    aliases?: string;
+  }[];
   const needle = memberName.toLowerCase().trim();
-  const match = members.find((m) => m.name.toLowerCase().includes(needle));
-  return match ? match.id : null;
+  // 1. Exact primary name or exact alias match first
+  for (const m of members) {
+    if (m.name.toLowerCase().trim() === needle) return m.id;
+    const aliasList = String(m.aliases || '')
+      .split(',')
+      .map((a) => a.trim().toLowerCase())
+      .filter(Boolean);
+    if (aliasList.includes(needle)) return m.id;
+  }
+  // 2. Partial match on primary name or alias
+  const partial = members.find((m) => {
+    if (m.name.toLowerCase().includes(needle)) return true;
+    return String(m.aliases || '')
+      .split(',')
+      .map((a) => a.trim().toLowerCase())
+      .filter(Boolean)
+      .some((a) => a.includes(needle) || needle.includes(a));
+  });
+  return partial ? partial.id : null;
 }
 
 function decodeXml(s: string): string {
@@ -788,7 +809,9 @@ export async function buildHubContext(): Promise<string> {
   });
   const hubName = getSetting('hub_name', 'Our Family Hub');
   const assistantName = getSetting('assistant_name', '').trim();
-  const members = db.prepare('SELECT name FROM family_members ORDER BY sort_order ASC, id ASC').all() as { name: string }[];
+  const members = db
+    .prepare('SELECT name, aliases FROM family_members ORDER BY sort_order ASC, id ASC')
+    .all() as { name: string; aliases?: string }[];
   const stores = db.prepare('SELECT id, name FROM custom_lists ORDER BY sort_order ASC').all() as { id: number; name: string }[];
 
   // Pull the exact same filtered, deduplicated, and formatted events shown on the Calendar page
@@ -941,7 +964,14 @@ export async function buildHubContext(): Promise<string> {
     `Hub Name: ${hubName}`,
     ...(assistantName ? [`Your Name: ${assistantName}`] : []),
     `Current Local Date/Time: ${nowStr} (ISO date: ${today}, ignore UTC — TODAY is ${today})`,
-    `Family Members: ${members.map((m) => m.name).join(', ') || 'None added yet'}`,
+    `Family Members (use each person's primary default name for to-dos and addressing them; understand their aliases when anyone asks about them): ${
+      members
+        .map((m) => {
+          const al = String(m.aliases || '').trim();
+          return al ? `${m.name} (aliases: ${al})` : m.name;
+        })
+        .join(', ') || 'None added yet'
+    }`,
     `Weather & Forecast: ${weatherLine}`,
     `Today's Events: ${todayEventLines.length ? todayEventLines.join('; ') : 'None'}`,
     `Upcoming Events (Next 14 Days): ${laterEventLines.length ? laterEventLines.join('; ') : 'None'}`,
@@ -1653,9 +1683,10 @@ function buildPersonaHeader(): string {
 
 export async function processAssistantMessage(
   prompt: string,
-  opts: { grandkidMode?: boolean } = {}
+  opts: { grandkidMode?: boolean; speakerName?: string | null } = {}
 ): Promise<AssistantResponse> {
   const grandkidMode = Boolean(opts.grandkidMode);
+  const speakerName = opts.speakerName?.trim() || null;
   if (/^\s*(good morning|morning brief(ing)?|give me (my|the) morning brief(ing)?)\s*[.!?]*$/i.test(prompt)) {
     const brief = await generateMorningBrief();
     recordConversationTurn(prompt, brief.script);
@@ -1683,9 +1714,12 @@ export async function processAssistantMessage(
   const grandkidRule = grandkidMode
     ? '\nGRANDKID MODE IS ON: You are in read-only Q&A mode for kids! NEVER add, edit, or delete shopping items, to-dos, calendar events, meals, bulletin notes, timers, memories, Sonos music, or hide photos. If asked to change anything, kindly say an adult needs to unlock Grandkid Mode first.'
     : '';
+  const speakerRule = speakerName
+    ? `\nCURRENT SPEAKER: You recognized ${speakerName} by voice! Address them naturally by their default name (${speakerName}) when appropriate. Whenever they say "my to-do list", "my tasks", "my schedule", "my calendar", or "my list", automatically target ${speakerName} (pass member_name="${speakerName}" to add_todo/add_calendar_event or filter to ${speakerName}'s items).`
+    : '';
 
   const liveContext = await buildHubContext();
-  const systemInstruction = `${buildPersonaHeader()}${grandkidRule}
+  const systemInstruction = `${buildPersonaHeader()}${speakerRule}${grandkidRule}
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-3 short sentences).
 When the user asks about live sports, rankings, scores, current news, recent events, or anything needing up-to-date internet info, ALWAYS call the web_search tool first! Never say you don't have internet access.
 When the user asks to add items to a shopping list, schedule an event, add a to-do, plan dinner, pin a note, remember/forget a family fact, or set your name, ALWAYS call the matching tool function immediately.
@@ -1757,9 +1791,10 @@ ${liveContext}`,
 export async function processAssistantAudio(
   audioBase64: string,
   mimeType = 'audio/wav',
-  opts: { grandkidMode?: boolean } = {}
+  opts: { grandkidMode?: boolean; speakerName?: string | null } = {}
 ): Promise<AssistantResponse> {
   const grandkidMode = Boolean(opts.grandkidMode);
+  const speakerName = opts.speakerName?.trim() || null;
   const apiKey = getSetting('gemini_api_key', '').trim();
   const model = getSetting('gemini_model', 'gemini-flash-lite-latest').trim() || 'gemini-flash-lite-latest';
 
@@ -1775,8 +1810,11 @@ export async function processAssistantAudio(
   const grandkidRule = grandkidMode
     ? '\nGRANDKID MODE IS ON: You are in read-only Q&A mode for kids! NEVER add, edit, or delete shopping items, to-dos, calendar events, meals, bulletin notes, timers, memories, Sonos music, or hide photos. If asked to change anything, kindly say an adult needs to unlock Grandkid Mode first.'
     : '';
+  const speakerRule = speakerName
+    ? `\nCURRENT SPEAKER: You recognized ${speakerName} by voice! Address them naturally by their default name (${speakerName}) when appropriate. Whenever they say "my to-do list", "my tasks", "my schedule", "my calendar", or "my list", automatically target ${speakerName} (pass member_name="${speakerName}" to add_todo/add_calendar_event or filter to ${speakerName}'s items).`
+    : '';
 
-  const systemInstruction = `${buildPersonaHeader()}${grandkidRule}
+  const systemInstruction = `${buildPersonaHeader()}${speakerRule}${grandkidRule}
 Listen carefully to the user's spoken audio.
 Always respond in a warm, welcoming, hospitable tone—like a kind, cheerful host in the family kitchen—while keeping replies concise and easy to hear read aloud (1-2 short sentences).
 When the user asks about live sports, rankings, scores, current news, or up-to-date info, ALWAYS call the web_search tool first!
