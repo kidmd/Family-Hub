@@ -308,7 +308,18 @@ export function attachGeminiLiveDuplex(server: http.Server): void {
               voiceprintChecked = true;
               try {
                 const samples = pcm16LeToFloat32(Buffer.concat(pcmChunksForVerify));
+                let peak = 0;
+                for (let i = 0; i < samples.length; i++) {
+                  const a = Math.abs(samples[i]);
+                  if (a > peak) peak = a;
+                }
                 const match = verifyVoiceprintFromSamples(samples, 16000);
+                console.log('[LiveDuplex] voiceprint check:', {
+                  peak: Number(peak.toFixed(4)),
+                  matched: match.matched,
+                  name: match.name,
+                  score: match.score,
+                });
                 if (match.matched && match.name) {
                   recognizedSpeaker = match.name;
                   if (isGrandkidMode) {

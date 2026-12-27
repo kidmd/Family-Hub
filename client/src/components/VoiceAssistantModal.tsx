@@ -195,13 +195,18 @@ export const VoiceAssistantModal: React.FC<Props> = ({
             // fallback to default mic
           }
           stream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              ...(preferredMicId ? { deviceId: { ideal: preferredMicId } } : {}),
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true,
-              sampleRate: 16000,
-            },
+            audio: preferredMicId
+              ? {
+                  deviceId: { ideal: preferredMicId },
+                  echoCancellation: true,
+                  noiseSuppression: true,
+                  autoGainControl: true,
+                }
+              : {
+                  echoCancellation: true,
+                  noiseSuppression: true,
+                  autoGainControl: true,
+                },
           });
           audioCtx = new AudioContext({ sampleRate: 16000 });
           if (audioCtx.state === 'suspended') await audioCtx.resume();
@@ -209,6 +214,8 @@ export const VoiceAssistantModal: React.FC<Props> = ({
           if (playCtx.state === 'suspended') await playCtx.resume();
           const src = audioCtx.createMediaStreamSource(stream);
           processor = audioCtx.createScriptProcessor(2048, 1, 1);
+          const silentGain = audioCtx.createGain();
+          silentGain.gain.value = 0;
           processor.onaudioprocess = (e) => {
             if (!ws || ws.readyState !== WebSocket.OPEN) return;
             const input = e.inputBuffer.getChannelData(0);
@@ -223,7 +230,8 @@ export const VoiceAssistantModal: React.FC<Props> = ({
             ws.send(JSON.stringify({ type: 'audio', data: btoa(bin) }));
           };
           src.connect(processor);
-          processor.connect(audioCtx.destination);
+          processor.connect(silentGain);
+          silentGain.connect(audioCtx.destination);
         } else if (msg.type === 'interrupted') {
           while (activeSources.length > 0) {
             const s = activeSources.pop();
