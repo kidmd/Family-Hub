@@ -581,9 +581,18 @@ def main():
                         model.reset()
                         cooldown_until = time.time() + 1.5
                         stream.start()
-        except sd.PortAudioError as exc:
-            print(f"⚠️ Audio stream reset ({exc}); reopening mic in 1.5s...")
-            time.sleep(1.5)
+        except KeyboardInterrupt:
+            raise
+        except Exception as exc:
+            print(f"⚠️ Audio stream interrupted ({exc}); re-initializing audio & retrying in 3s...")
+            time.sleep(3.0)
+            try:
+                # Re-scan USB audio devices after Windows sleep/wake
+                sd._terminate()
+                sd._initialize()
+            except Exception:
+                pass
+            device_index = int(MIC_DEVICE) if MIC_DEVICE.isdigit() else (MIC_DEVICE or None)
 
 
 if __name__ == "__main__":
